@@ -81,6 +81,7 @@ std::string Render(const Config& c)
         o += kv("FoodOrder", order, "猫饭在面板里的顺序");
     }
     if (c.logFileLoads) o += kv("LogFileLoads", num(c.logFileLoads), "1 = 把游戏读的音效文件写进日志（排查用）");
+    if (!c.mantleFix) o += kv("MantleFix", num(c.mantleFix), "0 = 关掉黑龙开局脱衣装的修复（排查用）");
     if (c.debug) o += kv("Debug", num(c.debug), "");
     o += "\r\n[Hotkeys]\r\n";
     o += "; 手柄：A B X Y LB RB LT RT LS RS Up Down Left Right View Menu\r\n";
@@ -155,11 +156,11 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
     }
     if (!read) {
         if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            err = "配置文件在，但一直读不了（被别的程序占着？）";
+            err = "配置文件读取失败，可能被其他程序占用";
             return false;
         }
         SaveDefaultConfig(path);
-        if (!ReadAll(path, txt)) { err = "读不到也建不了配置文件"; return false; }
+        if (!ReadAll(path, txt)) { err = "配置文件读取失败，且无法创建"; return false; }
     }
     cfg = Config();
     std::string sec;
@@ -206,6 +207,7 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
             else if (k == "QuickBlackout") cfg.quickBlackout = Bool(v);
             else if (k == "QuickReset") cfg.quickReset = Bool(v);
             else if (k == "LogFileLoads") cfg.logFileLoads = Bool(v);
+            else if (k == "MantleFix") cfg.mantleFix = Bool(v);
             else if (k == "FoodEveryQuest") cfg.foodEveryQuest = Bool(v);
             else if (k == "PanelOpacity") cfg.panelOpacity = n < 30 ? 30 : (n > 100 ? 100 : n);
             else if (k == "Debug") cfg.debug = n;

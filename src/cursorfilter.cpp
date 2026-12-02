@@ -82,11 +82,11 @@ bool Install(std::string& info)
 {
     if (g_installed) return true;
     HMODULE u = ::GetModuleHandleW(L"user32.dll");
-    if (!u) { info = "user32 还没加载"; return false; }
+    if (!u) { info = "user32 尚未加载"; return false; }
     void* const api[3] = {reinterpret_cast<void*>(::GetProcAddress(u, "SetCursorPos")),
                           reinterpret_cast<void*>(::GetProcAddress(u, "GetCursorPos")),
                           reinterpret_cast<void*>(::GetProcAddress(u, "ClipCursor"))};
-    if (!api[0] || !api[1] || !api[2]) { info = "user32 里找不到光标函数"; return false; }
+    if (!api[0] || !api[1] || !api[2]) { info = "user32 中未找到光标函数"; return false; }
     // 先填好原函数再换指针：换完的下一瞬间游戏就可能调进来（重试时别把已经接上的链冲掉）
     if (!g_orig.setPos) {
         g_orig.setPos = reinterpret_cast<SetPosFn>(api[0]);
@@ -105,14 +105,14 @@ bool Install(std::string& info)
     for (int i = 0; i < 3; ++i) {
         std::string where;
         const int n = hits[i] ? 0 : hook::ReplaceChained(exe, fns[i].fn, fns[i].hk, fns[i].orig, &where);
-        if (n) Log("cursorfilter: 换掉 %s处的 %s", where.c_str(), fns[i].name);
+        if (n) Log("光标：已替换 %s处的 %s", where.c_str(), fns[i].name);
         hits[i] += n;
         info += std::string(i ? "，" : "") + fns[i].name + " " + std::to_string(hits[i]) + " 处";
     }
     if (!hits[0]) return false;
     // 只换到 SetCursorPos：面板开着时游戏读到的是真实位置，会以为鼠标在动。
     // 光标照样不会被拽回中间，只是视角可能跟着转，记一笔方便查。
-    if (!hits[1]) info += "（没换到 GetCursorPos，面板开着时视角可能跟着鼠标转）";
+    if (!hits[1]) info += "（GetCursorPos 未替换，面板打开时视角可能随鼠标转动）";
     g_installed = true;
     return true;
 }

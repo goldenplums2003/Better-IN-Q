@@ -39,6 +39,7 @@ struct Config {
     bool quickBlackout = true;  // 缩短转场黑屏
     bool quickReset = true;     // 快速重置（CT 的 +1B71596 4→5，重置时跳过一段流程）
     bool logFileLoads = false;  // 把游戏读的音效文件写进日志（排查煌黑龙音效用，见 filelog.h）
+    bool mantleFix = true;      // 黑龙开局脱衣装的修复（排查用：0 = 关掉做对照）
     bool foodEveryQuest = false;  // 自己正常接任务出发时也换成插件的猫饭（关着 = 只有插件重开才换）
     int panelOpacity = 80;      // 面板不透明度 %，越小越透
     int debug = 0;

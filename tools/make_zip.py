@@ -1,16 +1,20 @@
 # -*- coding: utf-8 -*-
 # 打发布包（狩技盒子拖进去就能装，也可以直接解压到游戏根目录）。
-#   py -3 tools/make_zip.py [输出目录]
+#   py -3 tools/make_zip.py [输出目录] [--test]
+#   --test：打测试版（out/test/BetterINQ.dll，先 sh build.sh testdll），包名带「测试版」
 #
 # zip 根目录是 nativePC\，文件名就是盒子里显示的 mod 名。
 # 不带配置文件：插件第一次运行自己生成 BetterINQ.ini，这样它不归盒子管，
 # 以后用盒子更新/卸载都不会冲掉玩家改过的设置。
 import hashlib, os, sys, zipfile
 
-VER = 'v0.8.0'
+VER = 'v0.8.1'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out')
-ZIP = os.path.join(OUT_DIR, 'Better-IN-Q %s.zip' % VER)
+TEST = '--test' in sys.argv[1:]
+ARGS = [a for a in sys.argv[1:] if a != '--test']
+OUT_DIR = ARGS[0] if ARGS else os.path.join(ROOT, 'out')
+ZIP = os.path.join(OUT_DIR, 'Better-IN-Q %s%s.zip' % (VER, ' 测试版' if TEST else ''))
+DLL = os.path.join(ROOT, 'out', 'test', 'BetterINQ.dll') if TEST else os.path.join(ROOT, 'out', 'BetterINQ.dll')
 
 PLUG = 'nativePC/plugins/'
 DATA = PLUG + 'BetterINQ/'
@@ -24,7 +28,7 @@ def text_for_windows(path):
 
 FILES = [
     # (zip 里的路径, 内容)
-    (PLUG + 'BetterINQ.dll', open(os.path.join(ROOT, 'out', 'BetterINQ.dll'), 'rb').read()),
+    (PLUG + 'BetterINQ.dll', open(DLL, 'rb').read()),
     (DATA + '说明.txt', text_for_windows(os.path.join(ROOT, 'dist', '说明.txt'))),
     (DATA + '第三方许可-Dear ImGui.txt', text_for_windows(os.path.join(ROOT, 'third_party', 'imgui', 'LICENSE.txt'))),
 ]
@@ -55,6 +59,8 @@ with zipfile.ZipFile(ZIP) as z:
     dll = z.read(PLUG + 'BetterINQ.dll')
     if VER[1:].encode() not in dll or 'Better-IN-Q'.encode('utf-8') not in dll:
         print('!! DLL 里找不到版本号 %s，是不是没重新编译' % VER[1:]); bad += 1
+    if ('测试版'.encode('utf-8') in dll) != TEST:
+        print('!! DLL %s测试版，和要打的包对不上' % ('是' if not TEST else '不是')); bad += 1
     doc = z.read(DATA + '说明.txt').decode('utf-8-sig')
     if VER not in doc.splitlines()[0]:
         print('!! 说明.txt 标题不是 %s' % VER); bad += 1

@@ -24,20 +24,14 @@ namespace {
 
 HMODULE g_module = nullptr;
 volatile LONG g_stop = 0;
-// 查煌黑龙终结审判音效、黑龙体型用的测试版，都会把游戏读的音效文件写进日志：
-//   -DBINQ_TEST_NO_QUICK_RESET  测试版 A：不打快速重置补丁
-//   -DBINQ_TEST                 测试版 B：快速重置照常
-// 写死在 DLL 里，不改玩家的配置文件：测完装回正式版就恢复原样
-#if defined(BINQ_TEST_NO_QUICK_RESET)
+// 测试版（sh build.sh testdll，-DBINQ_TEST）：版本号带「测试版」，开局在聊天框说一声，日志里一眼认得出。
+// 功能和正式版一样；查问题要的开关（快速重置、记音效文件、衣装修复）都在配置里
+#if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
-const char* const kVersion = "0.8.0 测试版A";
-const char* const kTestNote = "Better-IN-Q：这是测试版A（快速重置已关闭，记录音效文件加载），测完请装回正式版";
-#elif defined(BINQ_TEST)
-#define BINQ_ANY_TEST 1
-const char* const kVersion = "0.8.0 测试版B";
-const char* const kTestNote = "Better-IN-Q：这是测试版B（快速重置照常，记录音效文件加载），测完请装回正式版";
+const char* const kVersion = "0.8.1 测试版";
+const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "0.8.0";
+const char* const kVersion = "0.8.1";
 #endif
 
 // 主循环线程和游戏渲染线程（画面板）共用，都要先拿这把锁
@@ -57,8 +51,8 @@ std::wstring ModuleDir()
 
 void LogHotkey(const char* what, const std::string& spec, const Hotkey& hk)
 {
-    Log("hotkey %s = \"%s\"（%zu 组）%s%s", what, spec.c_str(), hk.alts.size(),
-        hk.bad.empty() ? "" : " 认不出：", hk.bad.c_str());
+    Log("快捷键 %s：%s（%zu 组）%s%s", what, spec.empty() ? "未设置" : spec.c_str(), hk.alts.size(),
+        hk.bad.empty() ? "" : "，无法识别：", hk.bad.c_str());
 }
 
 // 面板组合键里的手柄按钮（给 padfilter 扣住用）
@@ -147,7 +141,7 @@ struct Filter {
         ++tries;
         std::string info;
         const bool ok = install(info);
-        if (ok || tries == 1 || tries == 60) Log("%s: %s", name, info.c_str());
+        if (ok || tries == 1 || tries == 60) Log("%s：%s", name, info.c_str());
         if (ok && overlay::IsOpen()) SetPanel(true);   // 面板已经开着：补上拦截
     }
 };
@@ -162,7 +156,7 @@ DWORD WINAPI Worker(LPVOID)
     const std::wstring cfgPath = dir + L"BetterINQ.ini";
     ::CreateDirectoryW(dir.c_str(), nullptr);
     LogInit(dir + L"BetterINQ.log");
-    Log("Better-IN-Q %s starting", kVersion);
+    Log("Better-IN-Q %s 启动", kVersion);
 
     Hotkeys hk;
     // 配置文件在但读不了：这一局不存盘，不然一改设置就拿默认值把玩家的套装、猫饭全盖掉
@@ -171,11 +165,11 @@ DWORD WINAPI Worker(LPVOID)
         std::lock_guard<std::mutex> lk(g_mx);
         std::string err;
         if (!LoadConfig(cfgPath, g_cfg, err)) {
-            Log("config: %s", err.c_str());
+            Log("配置：%s", err.c_str());
             saveBlocked = ::GetFileAttributesW(cfgPath.c_str()) != INVALID_FILE_ATTRIBUTES;
-            if (saveBlocked) Chat("Better-IN-Q：配置文件读不了（被别的程序占着？），这次改的设置不会存盘，重开游戏再试");
+            if (saveBlocked) Chat("Better-IN-Q：配置文件读不了，本次设置不会保存");
         }
-        Log("config: QuestID=%d Reset=%d AcceptOnly=%d Wyvern=%d ActiveSet='%s' Food=%d 全套%zu 猫饭%zu",
+        Log("配置：QuestID=%d Reset=%d AcceptOnly=%d Wyvern=%d ActiveSet=%s Food=%d，全套 %zu 个，猫饭 %zu 个",
             g_cfg.questId, g_cfg.reset, g_cfg.acceptOnly, g_cfg.wyvern, g_cfg.activeSet.c_str(), g_cfg.food,
             g_cfg.sets.size(), g_cfg.foods.size());
         g_model.cfg = &g_cfg;
@@ -184,7 +178,7 @@ DWORD WINAPI Worker(LPVOID)
     }
 
     Input in;
-    if (!in.Init()) Log("XInput 没加载到，手柄快捷键不可用");
+    if (!in.Init()) Log("手柄：XInput 未加载，手柄快捷键不可用");
 
     std::string report;
     bool ok;
@@ -193,7 +187,7 @@ DWORD WINAPI Worker(LPVOID)
         ok = inq::Install(g_cfg, report);
         g_model.ready = ok;
     }
-    if (!report.empty()) Log("install report:\n%s", report.c_str());
+    if (!report.empty()) Log("安装问题：\n%s", report.c_str());
 
     overlay::Callbacks cb;
     cb.init = OnOverlayInit;
@@ -201,7 +195,7 @@ DWORD WINAPI Worker(LPVOID)
     cb.draw = OnOverlayDraw;
     std::string err;
     const bool panelOk = overlay::Install(cb, err);
-    if (!panelOk) Log("overlay: %s", err.c_str());
+    if (!panelOk) Log("面板：%s", err.c_str());
 
     if (ok) Chat(std::string("Better-IN-Q ") + kVersion + " 已就绪");
 #ifdef BINQ_ANY_TEST
@@ -209,25 +203,22 @@ DWORD WINAPI Worker(LPVOID)
 #endif
     else Chat("Better-IN-Q：重开功能没装上，详情见 BetterINQ.log");
 
-    Filter filters[] = {{"padfilter", padfilter::Install, padfilter::Installed},
-                        {"cursorfilter", cursorfilter::Install, cursorfilter::Installed},
-                        {"kbmfilter", kbmfilter::Install, kbmfilter::Installed},
-                        {"filelog", filelog::Install, AlwaysInstalled}};
-    // 记音效文件：测试版一直开，正式版看配置
-#ifdef BINQ_ANY_TEST
-    const bool fileLog = true;
-#else
-    const bool fileLog = g_cfg.logFileLoads;
-#endif
+    Filter filters[] = {{"手柄", padfilter::Install, padfilter::Installed},
+                        {"光标", cursorfilter::Install, cursorfilter::Installed},
+                        {"键鼠", kbmfilter::Install, kbmfilter::Installed},
+                        {"文件", filelog::Install, AlwaysInstalled}};
+    const bool fileLog = g_cfg.logFileLoads;   // 记音效文件（排查用，看配置）
     if (fileLog) {
         filters[3].installed = filelog::Installed;
-        Log("filelog: 开着，游戏读的音效文件会写进这个日志");
+        Log("文件：已启用音效文件读取记录");
     }
     ULONGLONG lastTick = 0, dirtyAt = 0;
+
     std::unique_ptr<Config> toSave;   // 要写盘的那份设置（拿着锁拷出来）
     while (!g_stop) {
         const ULONGLONG now = ::GetTickCount64();
         for (Filter& f : filters) f.Try(now);
+
 
         in.Poll();
         bool capturing;   // 面板正在录快捷键：按的键是要录的，不当快捷键用
@@ -242,16 +233,17 @@ DWORD WINAPI Worker(LPVOID)
             const bool want = !overlay::IsOpen();
             if (!overlay::Failed() && panelOk) SetPanel(want);
             // 要开却没开成（这一次拿不到交换链虚表，或者整局都不行）：说一声，别让人以为没按到
-            if (want && !overlay::IsOpen()) Chat("Better-IN-Q：面板画不出来，详情见 BetterINQ.log（重开快捷键照常能用）");
+            if (want && !overlay::IsOpen())
+                Chat(overlay::Preparing() ? "Better-IN-Q：面板还在准备，稍后再试" : "Better-IN-Q：面板打不开，详见 BetterINQ.log");
         }
         // 面板刚打开就发现画不出来：别一直挡着手柄和鼠标
         if (overlay::Watchdog() && g_blocked) {   // 开了好几秒还画不出来：先关掉，别一直挡着输入
             SetPanel(false);
-            Chat("Better-IN-Q：面板没画出来，先关掉了（重开快捷键照常能用，可以再开一次试试）");
+            Chat("Better-IN-Q：面板没画出来，已关闭，可以再试一次");
         }
         if (g_blocked && overlay::Failed()) {
             SetPanel(false);
-            Chat("Better-IN-Q：面板画不出来，详情见 BetterINQ.log（重开快捷键照常能用）");
+            Chat("Better-IN-Q：面板打不开，详见 BetterINQ.log");
         }
         const bool open = overlay::IsOpen();
         const bool restartKey = in.Fired(hk.restart);       // 面板开着时不响应，免得在面板里误触
@@ -266,13 +258,13 @@ DWORD WINAPI Worker(LPVOID)
                 inq::ApplyOptions(g_cfg);
                 dirtyAt = now;
             }
-            if (!open && restartKey) { Log("hotkey: restart"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
-            if (!open && resetKey) { Log("hotkey: reset only"); padfilter::Trace(30000); inq::RequestRestart(g_cfg, true); }
+            if (!open && restartKey) { Log("快捷键：重开"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
+            if (!open && resetKey) { Log("快捷键：只重置回据点"); padfilter::Trace(30000); inq::RequestRestart(g_cfg, true); }
 
             if (m.reqClose) { m.reqClose = false; SetPanel(false); }
-            if (m.reqRestart) { m.reqRestart = false; Log("panel: restart"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
+            if (m.reqRestart) { m.reqRestart = false; Log("面板：重开"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
             if (!m.reqApplySet.empty()) {
-                Log("panel: apply set in place");
+                Log("面板：原地换上");
                 inq::ApplySetInPlace(g_cfg, m.reqApplySet);
                 m.reqApplySet.clear();
             }
@@ -295,8 +287,8 @@ DWORD WINAPI Worker(LPVOID)
         }
         // 写盘放到锁外面：面板开着时画面那边每帧都等这把锁，磁盘慢（杀毒在扫）时游戏和输入法候选框会跟着卡
         if (toSave) {
-            if (saveBlocked) Log("config: 开局时配置文件读不了，这次不存盘");
-            else if (!SaveConfig(cfgPath, *toSave)) Log("config: 存盘失败");
+            if (saveBlocked) Log("配置：启动时配置文件读取失败，本次不保存");
+            else if (!SaveConfig(cfgPath, *toSave)) Log("配置：保存失败");
             hk.Parse(*toSave);
             toSave.reset();
         }

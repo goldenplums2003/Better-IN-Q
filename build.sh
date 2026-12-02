@@ -1,5 +1,6 @@
 #!/bin/sh
-# 用 w64devkit (MinGW-w64) 构建。  sh build.sh [dll|test|all]   默认 all
+# 用 w64devkit (MinGW-w64) 构建。  sh build.sh [dll|test|all|testdll]   默认 all
+#   testdll：测试版 DLL（版本号带「测试版」），出在 out/test/BetterINQ.dll，不碰正式版的 out/BetterINQ.dll
 set -e
 export PATH="/d/w64devkit/bin:$PATH"
 cd "$(dirname "$0")"
@@ -32,6 +33,19 @@ if [ "$WHAT" = "dll" ] || [ "$WHAT" = "all" ]; then
         out/obj/imgui_impl_dx11.o out/obj/imgui_impl_dx12.o out/obj/imgui_impl_win32.o \
         -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid
     ls -l out/BetterINQ.dll
+fi
+
+if [ "$WHAT" = "testdll" ]; then
+    echo "==> 测试版 BetterINQ.dll"
+    imgui_objs
+    mkdir -p out/test
+    g++ -shared $COMMON -DBINQ_TEST -s -I$IM -o out/test/BetterINQ.dll \
+        src/main.cpp src/inq.cpp src/hook.cpp src/config.cpp src/input.cpp src/log.cpp \
+        src/ui.cpp src/gamedata.cpp src/overlay.cpp src/padfilter.cpp src/cursorfilter.cpp src/kbmfilter.cpp src/filelog.cpp \
+        out/obj/imgui.o out/obj/imgui_draw.o out/obj/imgui_tables.o out/obj/imgui_widgets.o \
+        out/obj/imgui_impl_dx11.o out/obj/imgui_impl_dx12.o out/obj/imgui_impl_win32.o \
+        -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid
+    ls -l out/test/BetterINQ.dll
 fi
 
 if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then

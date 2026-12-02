@@ -33,14 +33,14 @@ int main()
     ::GetFileAttributesW(L"C:\\Windows\\win.ini");   // 和 nativePC、sound 都不沾：不记
     std::vector<std::string> out = filelog::Drain();
     for (const auto& s : out) std::printf("       %s\n", s.c_str());
-    CHECK(Has(out, "em050_test_bt.nbnk") && Has(out, "打开（没有）"), "路径带 sound 的：逐条记下（哪个调用、没打开成）");
+    CHECK(Has(out, "em050_test_bt.nbnk") && Has(out, "打开 不存在"), "路径带 sound 的：逐条记下（哪个调用、没打开成）");
     CHECK(!Has(out, "em050_00.mod3") && !Has(out, "win.ini"), "别的文件不逐条记");
 
     ::Sleep(1100);
     ::GetFileAttributesW(L"nativePC\\em\\em050\\00\\mod\\em050_00.mrl3");
     out = filelog::Drain();
     for (const auto& s : out) std::printf("       %s\n", s.c_str());
-    CHECK(Has(out, "别的 nativePC 查询 2 次"), "别的 nativePC 查询：攒满一秒报一次次数");
+    CHECK(Has(out, "本秒其他 nativePC 查询 2 次"), "别的 nativePC 查询：攒满一秒报一次次数");
 
     std::printf("\n%s（%d 项失败）\n", g_fail ? "有失败" : "全部通过", g_fail);
     return g_fail ? 1 : 0;

@@ -212,12 +212,12 @@ bool Install(std::string& info)
             const int hit = hook::ReplaceChained(reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(nullptr)),
                                                  reinterpret_cast<void*>(fn), reinterpret_cast<void*>(kHooks[slot]),
                                                  reinterpret_cast<void**>(&g_orig[slot]), &where);
-            if (hit) { Log("padfilter: 换掉 %s处的 %s", where.c_str(), what); g_api[slot] = fn; ++g_slots; n += hit; }
+            if (hit) { Log("手柄：已替换 %s处的 %s", where.c_str(), what); g_api[slot] = fn; ++g_slots; n += hit; }
             else g_orig[slot] = nullptr;
         }
     }
-    if (!anyModule) { info = "游戏还没加载 XInput"; return false; }
-    if (n == 0) { info = "游戏模块里没找到任何 XInputGetState 的指针"; return false; }
+    if (!anyModule) { info = "游戏尚未加载 XInput"; return false; }
+    if (n == 0) { info = "游戏模块中未找到 XInputGetState 指针"; return false; }
     g_installed = true;
     info = "替换了 " + std::to_string(n) + " 处";
     return true;
@@ -242,10 +242,10 @@ void FlushTrace()
         ev.swap(g_ev);
     }
     for (const Ev& e : ev) {
-        if (e.report) Log("pad%lu 5 秒内被游戏读了 %u 次", e.pad, e.calls);
-        else if (e.r != ERROR_SUCCESS) Log("pad%lu 游戏读：没连接（%lu）", e.pad, e.r);
-        else if (e.raw == e.out) Log("pad%lu 游戏读到 %s", e.pad, Names(e.out).c_str());
-        else Log("pad%lu 手柄 %s → 游戏读到 %s", e.pad, Names(e.raw).c_str(), Names(e.out).c_str());
+        if (e.report) Log("手柄 %lu：5 秒读取 %u 次", e.pad, e.calls);
+        else if (e.r != ERROR_SUCCESS) Log("手柄 %lu：未连接（%lu）", e.pad, e.r);
+        else if (e.raw == e.out) Log("手柄 %lu：%s", e.pad, Names(e.out).c_str());
+        else Log("手柄 %lu：按下 %s，游戏收到 %s", e.pad, Names(e.raw).c_str(), Names(e.out).c_str());
     }
 }
 

@@ -174,6 +174,12 @@ int main()
         std::string err;
         LoadConfig(p, r, err);
         CHECK(r.foodEveryQuest, "「正常进任务也吃」存了能读回来");
+        CHECK(r.mantleFix, "衣装修复默认开着");
+        c.mantleFix = false;
+        SaveConfig(p, c);
+        Config r2;
+        LoadConfig(p, r2, err);
+        CHECK(!r2.mantleFix, "MantleFix=0 存了能读回来");
         ::DeleteFileW(p.c_str());
     }
 

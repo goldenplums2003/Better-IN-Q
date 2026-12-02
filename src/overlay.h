@@ -21,6 +21,9 @@ struct Callbacks {
 
 bool Install(const Callbacks& cb, std::string& err);
 void SetOpen(bool open);
+// 在后台先拿好交换链虚表（开局后调一次）。开面板时还在拿的话 Preparing() 是 true
+void Prefetch();
+bool Preparing();
 // 面板开着时游戏窗口上默认不挂输入法（拼音字母直接进搜索框）；want = 正在打名字，要挂上
 void SetImeWanted(bool want);
 // 打名字时输入法正在打的拼音、当前页的候选词（UTF-8）。输入法自己的候选窗口在游戏里出不来，由面板画
@@ -34,6 +37,9 @@ ImeText GetImeText();
 void SetDebugImeText(const wchar_t* comp, const std::vector<std::wstring>& cands, int sel);
 // 测试用：把一个 TSF 界面元素（IUnknown*）当成输入法给的，走一遍取候选表的代码
 void DebugReadCandidateElement(void* element);
+// 测试用：当作前台窗口（nullptr = 用真的）；游戏窗口的窗口类（nullptr = MT FRAMEWORK）
+void SetDebugForeground(void* hwnd);
+void SetDebugGameWindowClass(const wchar_t* cls);
 // 诊断：输入法最近一次给候选表时的原始数（总数、页、选中）
 std::string DebugImeRaw();
 bool IsOpen();

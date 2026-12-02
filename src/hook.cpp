@@ -357,7 +357,7 @@ int ReplaceChained(std::uintptr_t base, void* api, void* newPtr, void** orig, st
             if (it->first == api && it->second == newPtr) { g_chain.erase(it); break; }
         return 0;
     }
-    if (where && foreign && chosen != api) *where += "（接在别的插件后面）";
+    if (where && foreign && chosen != api) *where += "（位于其他插件之后）";
     return total;
 }
 

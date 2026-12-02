@@ -133,7 +133,7 @@ bool Install(std::string& info)
 {
     if (g_installed) return true;
     HMODULE k = ::GetModuleHandleW(L"kernel32.dll");
-    if (!k) { info = "kernel32 没加载？"; return false; }
+    if (!k) { info = "kernel32 未加载"; return false; }
     if (!g_orig.createW) {   // 先填好原函数再换指针：换完的下一瞬间游戏就可能调进来
         g_orig.createW = reinterpret_cast<CreateWFn>(::GetProcAddress(k, "CreateFileW"));
         g_orig.createA = reinterpret_cast<CreateAFn>(::GetProcAddress(k, "CreateFileA"));
@@ -158,7 +158,7 @@ bool Install(std::string& info)
         if (!fns[i].fn) continue;
         std::string where;
         const int n = hook::ReplaceModulePointers(exe, fns[i].fn, fns[i].hk, &g_orig, &g_orig + 1, &where);
-        if (n) Log("filelog: 换掉 %s处的 %s", where.c_str(), fns[i].name);
+        if (n) Log("文件：已替换 %s处的 %s", where.c_str(), fns[i].name);
         hits[i] += n;
         total += hits[i];
         info += std::string(i ? "，" : "") + fns[i].name + " " + std::to_string(hits[i]) + " 处";
@@ -186,11 +186,11 @@ std::vector<std::string> Drain()
     std::vector<std::string> out;
     for (const Rec& r : recs) {
         char head[64];
-        std::snprintf(head, sizeof(head), "文件 %02u:%02u:%02u.%03u %s%s ", r.t.wHour, r.t.wMinute, r.t.wSecond,
-                      r.t.wMilliseconds, r.api, r.ok ? "" : "（没有）");
+        std::snprintf(head, sizeof(head), "文件：%02u:%02u:%02u.%03u %s%s ", r.t.wHour, r.t.wMinute, r.t.wSecond,
+                      r.t.wMilliseconds, r.api, r.ok ? "" : " 不存在");
         out.push_back(head + ToUtf8(r.path));
     }
-    if (other) out.push_back("文件 这一秒别的 nativePC 查询 " + std::to_string(other) + " 次");
+    if (other) out.push_back("文件：本秒其他 nativePC 查询 " + std::to_string(other) + " 次");
     return out;
 }
 

@@ -267,21 +267,48 @@ int wmain(int argc, wchar_t** argv)
     };
     HIMC imc0 = ImmGetContext(hw);   // 窗口原来挂的输入法（系统没装输入法时是空的）
     if (imc0) ImmReleaseContext(hw, imc0);
-    // 拿不到交换链虚表（游戏里出过一次：临时交换链建不出来）：这一次打不开，但不算整局失败，Present 也没动
+    // 拿不到交换链虚表（游戏里出过一次：临时交换链建不出来）：这一次打不开，但不算整局失败，Present 也没动。
+    // 环境变量里是别的进程留下的虚表（游戏启动的子进程会继承环境变量）：不认
+    const wchar_t* const kVtEnv = L"MHW_DXGI_SWAPCHAIN_VTABLE";
+    {
+        wchar_t v[96];
+        swprintf(v, 96, L"%lu:%llx,0", GetCurrentProcessId() + 4, (unsigned long long)(uintptr_t)scVt);
+        SetEnvironmentVariableW(kVtEnv, v);
+    }
     overlay::SetDebugVtableFail(3);
     overlay::SetOpen(true);
-    CHECK(!overlay::IsOpen() && !overlay::Failed(), "拿不到虚表：这一次没打开，没判整局失败");
+    CHECK(!overlay::IsOpen() && !overlay::Failed(), "拿不到虚表：这一次没打开，没判整局失败（别的进程的虚表不认）");
     CHECK(scVt[8] == presentOrig, "拿不到虚表：Present 没动");
+    SetEnvironmentVariableW(kVtEnv, nullptr);
     // 带窗口的办法不行时，改用不带窗口的办法：下面整段都是靠它拿到的虚表挂的钩子
     overlay::SetDebugVtableFail(1);
     overlay::SetOpen(true);
     CHECK(overlay::IsOpen() && scVt[8] != presentOrig, "再开一次：用不带窗口的办法拿到虚表，Present 挂上了");
     overlay::SetDebugVtableFail(0);
+    // 拿到的虚表写进了环境变量，别的插件（咒灵操术）就不用再建临时交换链
+    {
+        wchar_t v[96] = L"", want[96];
+        GetEnvironmentVariableW(kVtEnv, v, 96);
+        swprintf(want, 96, L"%lu:%llx,", GetCurrentProcessId(), (unsigned long long)(uintptr_t)scVt);
+        CHECK(wcsncmp(v, want, wcslen(want)) == 0, "虚表写进了环境变量（%ls）", v);
+    }
+    // 前台是游戏进程里别的窗口（Stracker 的控制台；用手柄玩时它可以一直在前台，快捷键照常响应）：
+    // 交换链不是画在游戏窗口上的先不认；画在游戏窗口上的照样画（下面那 6 帧就是前台还是控制台时画的）
+    HWND hwCon = CreateWindowExW(0, wc.lpszClassName, L"console", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, nullptr, nullptr,
+                                 wc.hInstance, nullptr);
+    overlay::SetDebugForeground(hwCon);
+    overlay::SetDebugGameWindowClass(L"MT FRAMEWORK");   // 测试窗口不是这个窗口类
+    for (int i = 0; i < 3; ++i) frame(0.25f, 0.35f, 0.25f);
+    CHECK(g_draws == 0 && overlay::IsOpen(), "前台是本进程别的窗口、交换链窗口不是游戏的：先不画（draws=%d）", g_draws);
+    overlay::SetDebugGameWindowClass(L"binq_test");      // 当作测试窗口就是游戏窗口
     for (int i = 0; i < 6; ++i) {
         if (i == 5) g_shot = out + L"\\overlay_1080p.png";
         frame(0.25f, 0.35f, 0.25f);
     }
-    CHECK(g_opened == 1 && g_draws == 6, "打开后每帧都画（opened=%d draws=%d）", g_opened, g_draws);
+    CHECK(g_opened == 1 && g_draws == 6, "前台是控制台、交换链画在游戏窗口上：打开后每帧都画（opened=%d draws=%d）", g_opened, g_draws);
+    overlay::SetDebugForeground(nullptr);
+    overlay::SetDebugGameWindowClass(nullptr);
+    DestroyWindow(hwCon);
     // 输入法：面板开着时从窗口上摘掉（拼音字母直接进搜索框，不被候选框吃掉），关面板还回去
     pump();
     HIMC imcOpen = ImmGetContext(hw);

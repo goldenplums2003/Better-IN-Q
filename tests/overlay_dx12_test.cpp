@@ -216,7 +216,18 @@ int wmain(int argc, wchar_t** argv)
     for (int i = 0; i < 3; ++i) frame();
     CHECK(!overlay::Failed() && g_draws == 0, "面板没开：什么都不画");
 
+    // 别的插件（咒灵操术）已经拿到虚表、写进了环境变量：直接用，自己不建临时交换链（建了 Steam 覆盖层会把别人的钩子再挂一遍）。
+    // 当作两种办法都建不出来，照样能打开
+    {
+        wchar_t v[96];
+        swprintf(v, 96, L"%lu:%llx,%llx", GetCurrentProcessId(), (unsigned long long)(uintptr_t) * reinterpret_cast<void***>(sc),
+                 (unsigned long long)(uintptr_t) * reinterpret_cast<void***>(sc));
+        SetEnvironmentVariableW(L"MHW_DXGI_SWAPCHAIN_VTABLE", v);
+    }
+    overlay::SetDebugVtableFail(3);
     overlay::SetOpen(true);
+    overlay::SetDebugVtableFail(0);
+    CHECK(overlay::IsOpen(), "别的插件拿到的虚表：不建临时交换链也能打开");
     for (int i = 0; i < 40; ++i) {
         if (i == 39) g_shot = out + L"\\overlay_dx12_1080p.png";
         frame();

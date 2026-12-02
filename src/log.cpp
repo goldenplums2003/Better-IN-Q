@@ -70,7 +70,7 @@ void Log(const char* fmt, ...)
 
 void Chat(const std::string& utf8)
 {
-    Log("[chat] %s", utf8.c_str());
+    Log("聊天框：%s", utf8.c_str());
     std::lock_guard<std::mutex> lk(g_chatMx);
     if (g_chat.size() < 16) g_chat.push_back(utf8);
     static const std::string kPrefix = "Better-IN-Q：";   // 面板里不用再写一遍是谁说的
@@ -120,5 +120,5 @@ void ImGuiAssertFailed(const char* expr, const char* file, int line)
     const char* base = file;
     for (const char* p = file; *p; ++p)
         if (*p == '/' || *p == '\\') base = p + 1;
-    Log("imgui: 断言失败（跳过了，接着跑）%s:%d  %s", base, line, expr);
+    Log("面板：ImGui 断言失败，已跳过 %s:%d %s", base, line, expr);
 }
