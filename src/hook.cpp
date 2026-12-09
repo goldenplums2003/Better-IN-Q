@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -305,6 +306,48 @@ namespace {
 std::mutex g_chainMx;
 std::vector<std::pair<void*, void*>> g_chain;   // (系统函数, 我们换成的函数)
 
+bool g_noEnum = false;   // 测试用：模拟游戏里枚举模块的系统函数失败
+std::string g_diag;      // 最近一次找别的插件的情况（找不到格子时给日志用）
+
+// 进程里加载的模块。游戏里 K32EnumProcessModules 和 Toolhelp 快照都可能失败（实测两个插件谁也找不到谁），
+// 所以先按已知的插件名直接找，再合并两种枚举的结果
+std::vector<HMODULE> ListModules(int& viaPsapi, int& viaSnap)
+{
+    std::vector<HMODULE> mods;
+    auto add = [&](HMODULE m) {
+        if (m && std::find(mods.begin(), mods.end(), m) == mods.end()) mods.push_back(m);
+    };
+    for (const wchar_t* n : {L"JureiSojutsu.dll", L"BetterINQ.dll"}) add(::GetModuleHandleW(n));
+    viaPsapi = viaSnap = -1;
+    if (g_noEnum) return mods;
+    typedef BOOL(WINAPI * EnumFn)(HANDLE, HMODULE*, DWORD, LPDWORD);
+    static const EnumFn enumMods =
+        reinterpret_cast<EnumFn>(::GetProcAddress(::GetModuleHandleW(L"kernel32.dll"), "K32EnumProcessModules"));
+    if (enumMods) {
+        std::vector<HMODULE> buf(1024);
+        DWORD need = 0;
+        if (enumMods(::GetCurrentProcess(), buf.data(), (DWORD)(buf.size() * sizeof(HMODULE)), &need)) {
+            const std::size_t n = std::min<std::size_t>(buf.size(), need / sizeof(HMODULE));
+            viaPsapi = (int)n;
+            for (std::size_t i = 0; i < n; ++i) add(buf[i]);
+        }
+    }
+    for (int attempt = 0; attempt < 3; ++attempt) {   // 模块表正在变时会报 ERROR_BAD_LENGTH，按文档重试
+        HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, ::GetCurrentProcessId());
+        if (snap == INVALID_HANDLE_VALUE) continue;
+        MODULEENTRY32W me{};
+        me.dwSize = sizeof(me);
+        viaSnap = 0;
+        for (BOOL ok = ::Module32FirstW(snap, &me); ok; ok = ::Module32NextW(snap, &me)) {
+            ++viaSnap;
+            add(me.hModule);
+        }
+        ::CloseHandle(snap);
+        break;
+    }
+    return mods;
+}
+
 // 别的模块（插件）报出来的、它们换掉 api 用的函数
 std::vector<void*> ForeignHooksFor(void* api, void* ours)
 {
@@ -312,18 +355,26 @@ std::vector<void*> ForeignHooksFor(void* api, void* ours)
     HMODULE self = nullptr;
     ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                          reinterpret_cast<LPCWSTR>(&ForeignHooksFor), &self);
-    HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, ::GetCurrentProcessId());
-    if (snap == INVALID_HANDLE_VALUE) return out;
-    MODULEENTRY32W me{};
-    me.dwSize = sizeof(me);
+    int viaPsapi = 0, viaSnap = 0, exporters = 0;
+    const std::vector<HMODULE> mods = ListModules(viaPsapi, viaSnap);
     typedef void* (*HookForFn)(void*);
-    for (BOOL ok = ::Module32FirstW(snap, &me); ok; ok = ::Module32NextW(snap, &me)) {
-        if (me.hModule == self) continue;
-        const HookForFn f = reinterpret_cast<HookForFn>(::GetProcAddress(me.hModule, "InputHookFor"));
-        void* h = f ? f(api) : nullptr;
+    std::string who;
+    for (HMODULE m : mods) {
+        if (m == self) continue;
+        const HookForFn f = reinterpret_cast<HookForFn>(::GetProcAddress(m, "InputHookFor"));
+        if (!f) continue;
+        ++exporters;
+        void* h = f(api);
+        char name[MAX_PATH] = {};
+        ::GetModuleFileNameA(m, name, MAX_PATH);
+        const char* base = std::strrchr(name, '\\');
+        who += std::string(base ? base + 1 : name) + (h ? "（有）" : "（无）") + " ";
         if (h && h != ours && h != api) out.push_back(h);
     }
-    ::CloseHandle(snap);
+    char d[160];
+    std::snprintf(d, sizeof(d), "模块 %zu 个（K32Enum %d、快照 %d），导出 InputHookFor 的 %d 个：", mods.size(), viaPsapi,
+                  viaSnap, exporters);
+    g_diag = d + who;
     return out;
 }
 
@@ -360,6 +411,9 @@ int ReplaceChained(std::uintptr_t base, void* api, void* newPtr, void** orig, st
     if (where && foreign && chosen != api) *where += "（位于其他插件之后）";
     return total;
 }
+
+std::string ChainDiag() { return g_diag; }
+void TestNoModuleEnum(bool on) { g_noEnum = on; }
 
 void* ChainHookFor(void* api)
 {

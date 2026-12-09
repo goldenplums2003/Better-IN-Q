@@ -1051,7 +1051,7 @@ HRESULT WINAPI HkPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     } depth;
     if (t_presentDepth > 1) {
         if (!g_loopLogged.exchange(true))
-            Log("面板：Present 绕回到了自己（原 %p），多半是别的模组在我们挂着时建了交换链，Steam 覆盖层又挂了一遍；游戏会闪退",
+            Log("面板：Present 重入（原函数 %p），钩子已被 Steam 覆盖层重复挂钩，即将栈溢出",
                 reinterpret_cast<void*>(orig));
         return orig(sc, sync, flags);
     }
@@ -1387,10 +1387,10 @@ struct VtLock {
 void** GetSwapChainVtable(std::string& err, void*** vt3)
 {
     *vt3 = nullptr;
-    if (void** vt = SharedVtable(vt3)) { g_vtTiming += "，用的是别的插件拿到的"; return vt; }
+    if (void** vt = SharedVtable(vt3)) { g_vtTiming += "，来自其他插件"; return vt; }
     VtLock lk(3000);
-    if (lk.h && !lk.held) { err = "别的插件正在建临时交换链，等了 3 秒"; return nullptr; }
-    if (void** vt = SharedVtable(vt3)) { g_vtTiming += "，用的是别的插件拿到的"; return vt; }
+    if (lk.h && !lk.held) { err = "其他插件正在创建临时交换链，等待超时（3 秒）"; return nullptr; }
+    if (void** vt = SharedVtable(vt3)) { g_vtTiming += "，来自其他插件"; return vt; }
     std::string e1, e2;
     const unsigned long long t0 = ::GetTickCount64();
     void** vt = VtableViaComposition(e1, vt3);

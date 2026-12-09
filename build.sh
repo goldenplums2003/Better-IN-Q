@@ -51,6 +51,7 @@ fi
 if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then
     echo "==> tests"
     g++ -shared -O2 -static -static-libgcc -o out/chain_peer.dll tests/chain_peer.cpp
+    mkdir -p out/peer && cp out/chain_peer.dll out/peer/JureiSojutsu.dll   # 冒充咒灵操术：测按插件名找
     g++ $COMMON -o out/hook_test.exe tests/hook_test.cpp src/hook.cpp
     g++ $COMMON -o out/config_test.exe tests/config_test.cpp src/config.cpp src/input.cpp
     g++ $COMMON -Isrc -o out/cursor_test.exe tests/cursor_test.cpp src/cursorfilter.cpp src/hook.cpp src/log.cpp

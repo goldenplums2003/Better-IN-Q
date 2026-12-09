@@ -5,7 +5,9 @@
 
 #include <windows.h>
 #include <xinput.h>
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 
 static int g_fail = 0;
 #define CHECK(cond, ...) do { if (cond) std::printf("  ok   " __VA_ARGS__); \
@@ -16,6 +18,13 @@ static std::wstring TempFile(const wchar_t* name)
     wchar_t dir[MAX_PATH];
     ::GetTempPathW(MAX_PATH, dir);
     return std::wstring(dir) + name;
+}
+
+// 假的按键状态：g_down 里的键算按着
+static std::vector<int> g_down;
+static short FakeKey(int vk)
+{
+    return std::find(g_down.begin(), g_down.end(), vk) != g_down.end() ? (short)0x8000 : 0;
 }
 
 static void WriteFile8(const std::wstring& p, const char* s)
@@ -148,6 +157,72 @@ int main()
     CHECK(h.alts.size() == 1 && h.alts[0].rt && h.bad == "Foo ", "认不出的组合整组丢掉并记下：'%s'", h.bad.c_str());
     h = ParseHotkey("");
     CHECK(h.alts.empty(), "空字符串 = 不设快捷键");
+
+    // ---- 按键判定（假的按键状态）----
+    {
+        SetKeyStateForTest(FakeKey);
+        Input in;
+        in.FocusForTest();
+        Hotkey r = ParseHotkey("1+2");
+        g_down = {'1', '2'};
+        CHECK(in.Fired(r) && r.blockedBy == 0, "主键盘 1+2");
+        g_down.clear();
+        in.Fired(r);
+        g_down = {VK_NUMPAD1, VK_NUMPAD2};
+        CHECK(!in.Fired(r), "1+2 是主键盘那排，小键盘不算");
+        g_down.clear();
+        in.Fired(r);
+        Hotkey np = ParseHotkey("Num0 | Ctrl+Numpad5");
+        CHECK(np.alts.size() == 2 && np.alts[0].keys.size() == 1 && np.alts[0].keys[0] == VK_NUMPAD0 &&
+              np.alts[1].keys.size() == 2 && np.alts[1].keys[1] == VK_NUMPAD5 && np.bad.empty(), "Num0、Numpad5 是小键盘");
+        g_down = {VK_NUMPAD0};
+        CHECK(in.Fired(np), "单按小键盘 0");
+        CHECK(!in.Fired(np), "一直按着不重复触发");
+        CHECK(ParseHotkey("Num10").alts.empty() && ParseHotkey("Num").alts.empty(), "Num10、Num 认不出");
+        Hotkey ops = ParseHotkey("Num/ | Num* | Ctrl+Num+ | Num+ | Num-+Num. | Numpad+");
+        CHECK(ops.alts.size() == 6 && ops.bad.empty() && ops.alts[0].keys[0] == VK_DIVIDE && ops.alts[1].keys[0] == VK_MULTIPLY &&
+                  ops.alts[2].keys.size() == 2 && ops.alts[2].keys[0] == VK_CONTROL && ops.alts[2].keys[1] == VK_ADD &&
+                  ops.alts[3].keys.size() == 1 && ops.alts[3].keys[0] == VK_ADD &&
+                  ops.alts[4].keys.size() == 2 && ops.alts[4].keys[0] == VK_SUBTRACT && ops.alts[4].keys[1] == VK_DECIMAL &&
+                  ops.alts[5].keys[0] == VK_ADD,
+              "小键盘符号键：Num/ Num* Ctrl+Num+ Num+ Num-+Num. Numpad+（%zu 组，认不出：'%s'）", ops.alts.size(), ops.bad.c_str());
+        CHECK(ParseHotkey("Num++Ctrl").alts.size() == 1 && ParseHotkey("Num++Ctrl").alts[0].keys.size() == 2 &&
+                  ParseHotkey("Num+ + Ctrl").alts.size() == 1, "Num+ 写在前面：Num++Ctrl、Num+ + Ctrl");
+        const Hotkey amb = ParseHotkey("Num+Ctrl");
+        CHECK(amb.alts.empty() && amb.bad == "Num ", "Num+Ctrl 不吞字母，Num 记为认不出：'%s'", amb.bad.c_str());
+        g_down.clear();
+        g_down = {'1', '2', VK_SHIFT};
+        CHECK(!in.Fired(r) && r.blockedBy == VK_SHIFT, "多按着 Shift：不触发，记下是 Shift");
+        r.blockedBy = 0;
+        CHECK(!in.Fired(r) && r.blockedBy == 0, "一直按着只记一次");
+        g_down = {'1', VK_SHIFT};
+        CHECK(!in.Fired(r) && r.blockedBy == 0, "组合没按全：不算被挡");
+        Hotkey ins = ParseHotkey("View+Menu | Insert");
+        g_down = {VK_INSERT, VK_CONTROL};
+        CHECK(!in.Fired(ins) && ins.blockedBy == VK_CONTROL, "手柄组 + 键盘组：键盘组被 Ctrl 挡住也记下");
+
+        g_down = {VK_F22, 'Z', 'X'};
+        std::vector<int> kh = KeysHeld();
+        CHECK(kh.size() == 2 && kh[0] == 'X' && kh[1] == 'Z', "录键不收 F22");
+        CHECK(ExtraFKeyHeld() == VK_F22 && KeyName(VK_F22) == "F22", "F22 单独报给日志");
+        g_down = {VK_F12};
+        CHECK(KeysHeld().size() == 1 && ExtraFKeyHeld() == 0, "F12 照常能录");
+        std::string why;
+        g_down = {VK_NUMPAD7};
+        CHECK(KeyComboSpec(KeysHeld(), why) == "Num7", "小键盘单按就能录：'%s' %s", KeyComboSpec(KeysHeld(), why).c_str(), why.c_str());
+        g_down = {'7'};
+        CHECK(KeyComboSpec(KeysHeld(), why).empty(), "主键盘数字单按还是不行");
+        CHECK(ParseHotkey(KeyComboText({VK_SHIFT, VK_NUMPAD3})).alts.size() == 1, "录出来的 Shift+Num3 能读回去");
+        g_down = {VK_DIVIDE};
+        CHECK(KeyComboSpec(KeysHeld(), why) == "Num/", "单按 Num/ 能录");
+        g_down = {VK_ADD, VK_SHIFT};
+        const std::string sp = KeyComboSpec(KeysHeld(), why);
+        const Hotkey back = ParseHotkey(sp);
+        CHECK(sp == "Shift+Num+" && back.alts.size() == 1 && back.alts[0].keys.size() == 2 && back.alts[0].keys[1] == VK_ADD,
+              "录出来的 Shift+Num+ 能读回去：'%s'", sp.c_str());
+        g_down.clear();
+        SetKeyStateForTest(nullptr);
+    }
 
     // 猫饭什么时候写：只在插件重开的那一轮
     {

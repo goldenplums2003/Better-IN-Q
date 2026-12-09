@@ -85,7 +85,7 @@ std::string Render(const Config& c)
     if (c.debug) o += kv("Debug", num(c.debug), "");
     o += "\r\n[Hotkeys]\r\n";
     o += "; 手柄：A B X Y LB RB LT RT LS RS Up Down Left Right View Menu\r\n";
-    o += "; 键盘：Ctrl Shift Alt F1~F12 A~Z 0~9 Insert Delete Home End PageUp PageDown\r\n";
+    o += "; 键盘：Ctrl Shift Alt F1~F12 A~Z 0~9 Num0~Num9 Num/ Num* Num- Num+ Num.（小键盘） Insert Delete Home End PageUp PageDown\r\n";
     o += "; 多个组合用 | 隔开\r\n";
     o += kv("Restart", c.hkRestart, "重开");
     o += kv("ResetOnly", c.hkResetOnly, "只重置回据点（不接任务）");

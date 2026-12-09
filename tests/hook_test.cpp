@@ -120,6 +120,11 @@ static int FakeApi(int x) { return x * 2; }
 void* volatile g_gameSlot = reinterpret_cast<void*>(FakeApi);
 static int (*g_ourOrig)(int) = nullptr;
 static int OurHook(int x) { return g_ourOrig(x) + 100; }
+// 第二组，给「按插件名找」的测试用
+static int FakeApi2(int x) { return x * 3; }
+void* volatile g_gameSlot2 = reinterpret_cast<void*>(FakeApi2);
+static int (*g_ourOrig2)(int) = nullptr;
+static int OurHook2(int x) { return g_ourOrig2(x) + 100; }
 static void H1(hook::Ctx* c)
 {
     // 换虚表、换对象 —— 和 CT 里的装备套装分支一样
@@ -260,6 +265,30 @@ int main(int argc, char** argv)
             CHECK(hook::ChainHookFor(reinterpret_cast<void*>(FakeApi)) == reinterpret_cast<void*>(OurHook),
                   "别的插件问起来：FakeApi 我们换成了 OurHook");
         }
+    }
+
+    // ---- 7：游戏里枚举模块会失败：按已知插件名（咒灵操术）也要找得到它 ----
+    {
+        hook::TestNoModuleEnum(true);
+        wchar_t path[MAX_PATH] = {};
+        ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+        std::wstring p(path);
+        p = p.substr(0, p.find_last_of(L"\\/") + 1) + L"peer\\JureiSojutsu.dll";   // chain_peer.dll 的副本，冒充咒灵操术
+        HMODULE peer = ::LoadLibraryW(p.c_str());
+        typedef void (*InstallFn)(void**);
+        const InstallFn peerInstall = peer ? reinterpret_cast<InstallFn>(::GetProcAddress(peer, "PeerInstall")) : nullptr;
+        CHECK(peerInstall != nullptr, "载入冒充咒灵操术的 peer\\JureiSojutsu.dll");
+        if (peerInstall) {
+            peerInstall(const_cast<void**>(&g_gameSlot2));
+            std::string w3;
+            const int n = hook::ReplaceChained(mod, reinterpret_cast<void*>(FakeApi2), reinterpret_cast<void*>(OurHook2),
+                                               reinterpret_cast<void**>(&g_ourOrig2), &w3);
+            CHECK(n == 1 && g_gameSlot2 == reinterpret_cast<void*>(OurHook2), "不枚举模块也接到它后面（%s；%s）", w3.c_str(),
+                  hook::ChainDiag().c_str());
+            const int r = reinterpret_cast<int (*)(int)>(g_gameSlot2)(5);
+            CHECK(r == 1000 + 5 * 3 + 100, "游戏 → 我们 → 它 → 系统：%d", r);
+        }
+        hook::TestNoModuleEnum(false);
     }
 
     std::printf("\n%s（%d 项失败）\n", g_fail ? "有失败" : "全部通过", g_fail);

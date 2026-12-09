@@ -94,5 +94,7 @@ int ReplaceModulePointers(std::uintptr_t moduleBase, void* oldPtr, void* newPtr,
 // *orig 在换之前就设好（换完的下一瞬间游戏就可能调进来）。返回换了几处。
 int ReplaceChained(std::uintptr_t moduleBase, void* api, void* newPtr, void** orig, std::string* where = nullptr);
 void* ChainHookFor(void* api);   // 给 InputHookFor 用：我们把 api 换成了谁（没换过 = nullptr）
+std::string ChainDiag();         // 最近一次找别的插件的情况：找到几个模块、谁导出了 InputHookFor
+void TestNoModuleEnum(bool on);  // 测试用：只按已知插件名找，模拟游戏里枚举模块失败
 
 } // namespace hook

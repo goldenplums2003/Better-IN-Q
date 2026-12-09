@@ -8,7 +8,7 @@
 # 以后用盒子更新/卸载都不会冲掉玩家改过的设置。
 import hashlib, os, sys, zipfile
 
-VER = 'v0.8.1'
+VER = 'v0.8.2'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 TEST = '--test' in sys.argv[1:]
 ARGS = [a for a in sys.argv[1:] if a != '--test']

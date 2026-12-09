@@ -217,9 +217,9 @@ bool Install(std::string& info)
         }
     }
     if (!anyModule) { info = "游戏尚未加载 XInput"; return false; }
-    if (n == 0) { info = "游戏模块中未找到 XInputGetState 指针"; return false; }
+    if (n == 0) { info = "游戏模块中未找到 XInputGetState 指针；" + hook::ChainDiag(); return false; }
     g_installed = true;
-    info = "替换了 " + std::to_string(n) + " 处";
+    info = "已替换 " + std::to_string(n) + " 处";
     return true;
 }
 

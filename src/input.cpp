@@ -11,6 +11,29 @@ namespace {
 typedef DWORD(WINAPI* XInputGetStateFn)(DWORD, XINPUT_STATE*);
 XInputGetStateFn g_getState = nullptr;
 
+short RealKeyState(int vk) { return ::GetAsyncKeyState(vk); }
+short (*g_keyState)(int) = RealKeyState;
+
+bool Down(int vk) { return (g_keyState(vk) & 0x8000) != 0; }
+
+// 小键盘：Num0~Num9（Num Lock 开着时的键码）、Num/ Num* Num- Num+ Num.，前缀也可以写 Numpad。认不出返回 0
+int NumpadKey(const std::string& t)
+{
+    std::size_t n = t.rfind("NUMPAD", 0) == 0 ? 6 : t.rfind("NUM", 0) == 0 ? 3 : 0;
+    if (!n || t.size() != n + 1) return 0;
+    const char ch = t[n];
+    if (std::isdigit((unsigned char)ch)) return VK_NUMPAD0 + (ch - '0');
+    switch (ch) {
+    case '/': return VK_DIVIDE;
+    case '*': return VK_MULTIPLY;
+    case '-': return VK_SUBTRACT;
+    case '+': return VK_ADD;
+    case '.': return VK_DECIMAL;
+    default: return 0;
+    }
+}
+
+
 std::string Upper(std::string s)
 {
     for (auto& c : s) c = (char)std::toupper((unsigned char)c);
@@ -23,6 +46,31 @@ std::string Trim(const std::string& s)
     while (b < e && (s[b] == ' ' || s[b] == '\t')) ++b;
     while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t')) --e;
     return s.substr(b, e - b);
+}
+
+// 一组按键按 + 拆开。Num 后面的 + 紧跟着结尾或下一个 + 时是键名的一部分：
+// Ctrl+Num+ = Ctrl 和小键盘 +，Num++Ctrl 同理；Num+Ctrl 里的 Num 认不出
+std::vector<std::string> SplitCombo(const std::string& alt)
+{
+    std::vector<std::string> out;
+    std::size_t q = 0;
+    while (q <= alt.size()) {
+        std::size_t plus = alt.find('+', q);
+        if (plus == std::string::npos) plus = alt.size();
+        std::string t = alt.substr(q, plus - q);
+        const std::string u = Upper(Trim(t));
+        if (plus < alt.size() && (u == "NUM" || u == "NUMPAD")) {
+            std::size_t j = plus + 1;
+            while (j < alt.size() && (alt[j] == ' ' || alt[j] == '	')) ++j;
+            if (j == alt.size() || alt[j] == '+') {
+                t += '+';
+                plus = j;
+            }
+        }
+        out.push_back(t);
+        q = plus + 1;
+    }
+    return out;
 }
 
 // 一个按键名 → 写进 combo。认不出返回 false。
@@ -57,6 +105,7 @@ bool AddToken(const std::string& raw, Combo& c, bool keyboard)
         {"PAUSE", VK_PAUSE}, {"SCROLLLOCK", VK_SCROLL},
     };
     for (const auto& k : keys) if (t == k.n) { c.keys.push_back(k.vk); return true; }
+    if (const int np = NumpadKey(t)) { c.keys.push_back(np); return true; }
     if (t.size() >= 2 && t[0] == 'F' && std::isdigit((unsigned char)t[1])) {
         const int n = std::atoi(t.c_str() + 1);
         if (n >= 1 && n <= 24) { c.keys.push_back(VK_F1 + n - 1); return true; }
@@ -83,22 +132,16 @@ Hotkey ParseHotkey(const std::string& spec)
         // 先看这一组里有没有修饰键/功能键，有就整组按键盘理解（Ctrl+A 里的 A 是字母键）
         Combo c;
         bool hasKb = false;
-        for (std::size_t q = 0; q <= alt.size();) {
-            std::size_t plus = alt.find('+', q);
-            if (plus == std::string::npos) plus = alt.size();
-            const std::string t = Upper(Trim(alt.substr(q, plus - q)));
+        const std::vector<std::string> tokens = SplitCombo(alt);
+        for (const std::string& raw : tokens) {
+            const std::string t = Upper(Trim(raw));
             if (t == "CTRL" || t == "SHIFT" || t == "ALT" || (t.size() >= 2 && t[0] == 'F' && std::isdigit((unsigned char)t[1])) ||
                 t == "INSERT" || t == "INS" || t == "HOME" || t == "END" || t == "DELETE" || t == "DEL" ||
-                t == "PAGEUP" || t == "PAGEDOWN")
+                t == "PAGEUP" || t == "PAGEDOWN" || NumpadKey(t))
                 hasKb = true;
-            q = plus + 1;
         }
         bool ok = true;
-        for (std::size_t q = 0; q <= alt.size();) {
-            std::size_t plus = alt.find('+', q);
-            if (plus == std::string::npos) plus = alt.size();
-            const std::string t = alt.substr(q, plus - q);
-            q = plus + 1;
+        for (const std::string& t : tokens) {
             if (Trim(t).empty()) continue;
             if (!AddToken(t, c, hasKb)) {
                 ok = false;
@@ -141,7 +184,7 @@ void Input::Poll()
     }
 }
 
-bool Input::Held(const Combo& c) const
+bool Input::Held(const Combo& c, int* extraMod) const
 {
     if (!focused_) return false;
     if (c.IsPad()) {
@@ -151,19 +194,29 @@ bool Input::Held(const Combo& c) const
         if (c.rt && rt_ <= XINPUT_GAMEPAD_TRIGGER_THRESHOLD) return false;
     }
     for (int vk : c.keys)
-        if (!(::GetAsyncKeyState(vk) & 0x8000)) return false;
+        if (!Down(vk)) return false;
     // 组合里没有的修饰键不能按着：不然按 Ctrl+Shift+N 时 Ctrl+N 也算按下了，两个快捷键一起触发
     if (!c.keys.empty())
         for (int mod : {VK_CONTROL, VK_SHIFT, VK_MENU})
-            if (std::find(c.keys.begin(), c.keys.end(), mod) == c.keys.end() && (::GetAsyncKeyState(mod) & 0x8000))
+            if (std::find(c.keys.begin(), c.keys.end(), mod) == c.keys.end() && Down(mod)) {
+                if (extraMod) *extraMod = mod;
                 return false;
+            }
     return true;
 }
 
 bool Input::Fired(Hotkey& hk)
 {
     bool now = false;
-    for (const auto& c : hk.alts) if (Held(c)) { now = true; break; }
+    int extra = 0;
+    for (const auto& c : hk.alts) {
+        int m = 0;
+        if (Held(c, &m)) { now = true; break; }
+        if (m && !extra) extra = m;
+    }
+    const bool blocked = !now && extra;
+    if (blocked && !hk.blockedWas) hk.blockedBy = extra;
+    hk.blockedWas = blocked;
     const bool fired = now && !hk.was;
     hk.was = now;
     return fired;
@@ -180,12 +233,15 @@ unsigned Input::PadHeld() const
 namespace {
 
 // 录快捷键时扫的键盘键，顺序就是写出来的顺序（修饰键在前）
-struct KeyName { int vk; const char* name; };
-const KeyName kKeyNames[] = {
+struct KeyEntry { int vk; const char* name; };
+const KeyEntry kKeyNames[] = {
     {VK_CONTROL, "Ctrl"}, {VK_SHIFT, "Shift"}, {VK_MENU, "Alt"},
     {VK_INSERT, "Insert"}, {VK_DELETE, "Delete"}, {VK_HOME, "Home"}, {VK_END, "End"},
     {VK_PRIOR, "PageUp"}, {VK_NEXT, "PageDown"}, {VK_PAUSE, "Pause"}, {VK_SCROLL, "ScrollLock"},
     {VK_BACK, "Backspace"},
+    {VK_NUMPAD0, "Num0"}, {VK_NUMPAD1, "Num1"}, {VK_NUMPAD2, "Num2"}, {VK_NUMPAD3, "Num3"}, {VK_NUMPAD4, "Num4"},
+    {VK_NUMPAD5, "Num5"}, {VK_NUMPAD6, "Num6"}, {VK_NUMPAD7, "Num7"}, {VK_NUMPAD8, "Num8"}, {VK_NUMPAD9, "Num9"},
+    {VK_DIVIDE, "Num/"}, {VK_MULTIPLY, "Num*"}, {VK_SUBTRACT, "Num-"}, {VK_ADD, "Num+"}, {VK_DECIMAL, "Num."},
 };
 bool IsModifier(int vk) { return vk == VK_CONTROL || vk == VK_SHIFT || vk == VK_MENU; }
 bool IsCharKey(int vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'); }
@@ -203,13 +259,22 @@ std::string KeyToName(int vk)
 std::vector<int> KeysHeld()
 {
     std::vector<int> v;
-    auto down = [](int vk) { return (::GetAsyncKeyState(vk) & 0x8000) != 0; };
-    for (const auto& k : kKeyNames) if (down(k.vk)) v.push_back(k.vk);
-    for (int vk = VK_F1; vk <= VK_F24; ++vk) if (down(vk)) v.push_back(vk);
-    for (int vk = '0'; vk <= '9'; ++vk) if (down(vk)) v.push_back(vk);
-    for (int vk = 'A'; vk <= 'Z'; ++vk) if (down(vk)) v.push_back(vk);
+    for (const auto& k : kKeyNames) if (Down(k.vk)) v.push_back(k.vk);
+    for (int vk = VK_F1; vk <= VK_F12; ++vk) if (Down(vk)) v.push_back(vk);
+    for (int vk = '0'; vk <= '9'; ++vk) if (Down(vk)) v.push_back(vk);
+    for (int vk = 'A'; vk <= 'Z'; ++vk) if (Down(vk)) v.push_back(vk);
     return v;
 }
+
+std::string KeyName(int vk) { return KeyToName(vk); }
+
+int ExtraFKeyHeld()
+{
+    for (int vk = VK_F13; vk <= VK_F24; ++vk) if (Down(vk)) return vk;
+    return 0;
+}
+
+void SetKeyStateForTest(short (*fn)(int)) { g_keyState = fn ? fn : RealKeyState; }
 
 std::string PadComboText(unsigned mask)
 {

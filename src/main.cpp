@@ -28,10 +28,10 @@ volatile LONG g_stop = 0;
 // 功能和正式版一样；查问题要的开关（快速重置、记音效文件、衣装修复）都在配置里
 #if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
-const char* const kVersion = "0.8.1 测试版";
+const char* const kVersion = "0.8.2 测试版";
 const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "0.8.1";
+const char* const kVersion = "0.8.2";
 #endif
 
 // 主循环线程和游戏渲染线程（画面板）共用，都要先拿这把锁
@@ -53,6 +53,14 @@ void LogHotkey(const char* what, const std::string& spec, const Hotkey& hk)
 {
     Log("快捷键 %s：%s（%zu 组）%s%s", what, spec.empty() ? "未设置" : spec.c_str(), hk.alts.size(),
         hk.bad.empty() ? "" : "，无法识别：", hk.bad.c_str());
+}
+
+// 组合键都按着、但多按了 Ctrl / Shift / Alt 没触发：记一行，玩家说「按了没反应」时好查
+void LogBlocked(const char* what, Hotkey& hk)
+{
+    if (!hk.blockedBy) return;
+    Log("快捷键 %s：组合键已按下，但同时按着 %s，未触发", what, KeyName(hk.blockedBy).c_str());
+    hk.blockedBy = 0;
 }
 
 // 面板组合键里的手柄按钮（给 padfilter 扣住用）
@@ -213,6 +221,7 @@ DWORD WINAPI Worker(LPVOID)
         Log("文件：已启用音效文件读取记录");
     }
     ULONGLONG lastTick = 0, dirtyAt = 0;
+    unsigned extraFSeen = 0;   // F13~F24 哪些已经记过日志（每个只记一次）
 
     std::unique_ptr<Config> toSave;   // 要写盘的那份设置（拿着锁拷出来）
     while (!g_stop) {
@@ -221,6 +230,13 @@ DWORD WINAPI Worker(LPVOID)
 
 
         in.Poll();
+        if (const int f = ExtraFKeyHeld()) {
+            const unsigned bit = 1u << (f - VK_F13);
+            if (!(extraFSeen & bit)) {
+                extraFSeen |= bit;
+                Log("按键：检测到 %s 按下（键盘上通常没有此键，可能由其他软件发送）", KeyName(f).c_str());
+            }
+        }
         bool capturing;   // 面板正在录快捷键：按的键是要录的，不当快捷键用
         {
             std::lock_guard<std::mutex> lk(g_mx);
@@ -248,6 +264,11 @@ DWORD WINAPI Worker(LPVOID)
         const bool open = overlay::IsOpen();
         const bool restartKey = in.Fired(hk.restart);       // 面板开着时不响应，免得在面板里误触
         const bool resetKey = in.Fired(hk.resetOnly);
+        if (capturing) hk.panel.blockedBy = 0;              // 在录键：按的是要录的键，不算
+        if (open) hk.restart.blockedBy = hk.resetOnly.blockedBy = 0;
+        LogBlocked("Panel", hk.panel);
+        LogBlocked("Restart", hk.restart);
+        LogBlocked("ResetOnly", hk.resetOnly);
 
         {
             std::lock_guard<std::mutex> lk(g_mx);
