@@ -29,6 +29,10 @@ void t3_target(void) { ++g_t3calls; }
 // ---- 测试 4：函数开头 push rbx ; sub rsp,40（MantleLoad 的样子），rsi 由调用方给 ----
 int  t4_with_rsi(std::uint64_t rsi);
 extern unsigned char t4_func[];
+// ---- 测试 8：函数开头已经被别的插件挂过 ----
+int  t8(void);
+int  t8b(void);
+int  t8_foreign(void) { return 70; }
 // --far 用的跳板区：.text 里一段 0（测试程序 .text 尾部空白的大小不固定，用它保证每次都一样）
 extern unsigned char test_cave[];
 }
@@ -36,7 +40,7 @@ extern unsigned char test_cave[];
 asm(R"(
     .intel_syntax noprefix
     .text
-    .globl t1, t1_site, t2, t2_site, t3, t3_site, t4_with_rsi, t4_func, test_cave
+    .globl t1, t1_site, t2, t2_site, t3, t3_site, t4_with_rsi, t4_func, t8, t8b, test_cave
 t1:                         # rcx=obj rdx=vtbl r8=io(double*)
     push rbx
     push rdi
@@ -96,6 +100,18 @@ t4_func:
     mov  eax, 7
     add  rsp, 0x40
     pop  rbx
+    ret
+    .p2align 4
+t8:
+    sub  rsp, 0x28
+    mov  eax, 7
+    add  rsp, 0x28
+    ret
+    .p2align 4
+t8b:
+    sub  rsp, 0x28
+    mov  eax, 8
+    add  rsp, 0x28
     ret
     .p2align 4
 test_cave:
@@ -289,6 +305,24 @@ int main(int argc, char** argv)
             CHECK(r == 1000 + 5 * 3 + 100, "游戏 → 我们 → 它 → 系统：%d", r);
         }
         hook::TestNoModuleEnum(false);
+    }
+
+    // ---- 8：那里已经被别的插件挂过：串在它前面，它的钩子照样生效 ----
+    {
+        static int seen = 0;
+        const hook::Handler h = [](hook::Ctx*) { ++seen; };
+        const std::uint8_t want[] = {0x48, 0x83, 0xEC, 0x28, 0xB8, 0x07, 0x00, 0x00, 0x00};
+        std::string why;
+        CHECK(hook::PatchJump((std::uintptr_t)t8, 9, (std::uintptr_t)t8_foreign) && t8() == 70, "别的插件先把 t8 换掉了");
+        const int r = hook::InstallCtxHookChain((std::uintptr_t)t8, 9, h, want, sizeof(want), why);
+        CHECK(r == 2 && why.find("hook_test.exe") != std::string::npos, "认出已被挂过，串在它前面（%s）", why.c_str());
+        CHECK(t8() == 70 && seen == 1, "先调我们的，再走它的");
+        const std::uint8_t wrong[] = {0x48, 0x83, 0xEC, 0x28, 0xB8, 0x07, 0x00, 0x00, 0x00};
+        CHECK(hook::InstallCtxHookChain((std::uintptr_t)t8b, 9, h, wrong, sizeof(wrong), why) == 0 && t8b() == 8,
+              "字节不符又不是跳转：不碰（%s）", why.c_str());
+        const std::uint8_t right[] = {0x48, 0x83, 0xEC, 0x28, 0xB8, 0x08, 0x00, 0x00, 0x00};
+        CHECK(hook::InstallCtxHookChain((std::uintptr_t)t8b, 9, h, right, sizeof(right), why) == 1 && t8b() == 8 && seen == 2,
+              "字节对得上：正常挂");
     }
 
     std::printf("\n%s（%d 项失败）\n", g_fail ? "有失败" : "全部通过", g_fail);

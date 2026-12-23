@@ -20,7 +20,7 @@ Better-IN-Q 只在界面、bug 修复和使用体验上做了优化，没有参�
 - 只重置回据点的快捷键（默认不设）
 - 游戏内面板（默认 视图键+菜单键，或键盘 Insert）：换任务（支持中文 / 拼音 / 首字母搜索）、换套装、换猫饭、设置
 - 面板开着时游戏收不到手柄和键鼠输入（窗口消息、DirectInput、按键查询都挡），鼠标可以自由点面板；搜任务、起名字可以打中文，候选词显示在输入框下面
-- 相比原版 IN-Q：做成插件，不再有「开游戏检测不到」；修了道具套装排过序后套错的问题；修了黑龙开局脱衣装
+- 相比原版 IN-Q：做成插件，不再有「开游戏检测不到」；修了道具套装排过序后套错的问题；修了黑龙开局脱衣装；修了击杀镜头没放完就重开后音效变小、发闷、丢失
 
 ## 安装（玩家）
 
@@ -56,7 +56,9 @@ py -3 tools/make_zip.py   # 打发布包
 | `src/ui.*` | 面板界面 |
 | `src/padfilter.*` / `src/kbmfilter.*` / `src/cursorfilter.*` | 面板开着时挡住游戏的手柄、键盘鼠标输入，不让游戏拽鼠标 |
 | `src/config.*` / `src/input.*` / `src/gamedata.*` | 配置文件、快捷键、任务表 |
+| `src/earfix.h` | 音效丢失的修复 |
 | `src/filelog.*` | 排查用：把游戏读的音效文件写进日志（默认关） |
+| `src/audiodiag.*` / `src/akmeter.*` / `src/envinfo.*` | 排查用：记录音效诊断（默认关，配置 `AudioDiag=1` 开启） |
 | `tests/` | 单元测试（`build.sh all` 会跑） |
 | `third_party/imgui/` | [Dear ImGui](https://github.com/ocornut/imgui)（MIT 许可，见其中的 LICENSE.txt） |
 

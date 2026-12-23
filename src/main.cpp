@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 
+#include "audiodiag.h"
 #include "config.h"
 #include "cursorfilter.h"
 #include "filelog.h"
@@ -28,10 +29,20 @@ volatile LONG g_stop = 0;
 // 功能和正式版一样；查问题要的开关（快速重置、记音效文件、衣装修复）都在配置里
 #if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
-const char* const kVersion = "0.8.2 测试版";
+#if defined(BINQ_AUDIOTEST)   // sh build.sh audiotest：发给能复现音效丢失的人用，音效诊断一直开着，不用改配置
+const char* const kVersion = "1.0.0 音效诊断测试版";
+#else
+const char* const kVersion = "1.0.0 测试版";
+#endif
 const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "0.8.2";
+const char* const kVersion = "1.0.0";
+#endif
+
+#if defined(BINQ_AUDIOTEST)
+constexpr bool kAudioTest = true;
+#else
+constexpr bool kAudioTest = false;
 #endif
 
 // 主循环线程和游戏渲染线程（画面板）共用，都要先拿这把锁
@@ -101,23 +112,28 @@ void OnOverlayDraw(float w, float h)
 }
 
 struct Hotkeys {
-    Hotkey restart, resetOnly, panel;
-    std::string specs[3];
+    Hotkey restart, resetOnly, panel, mark;
+    std::string specs[4];
     bool parsed = false;
     // 存盘时也会调：快捷键没变就不重新解析（按键的按下状态要保留，不然按着时存盘会误触发）
     void Parse(const Config& c)
     {
-        if (parsed && specs[0] == c.hkRestart && specs[1] == c.hkResetOnly && specs[2] == c.hkPanel) return;
+        if (parsed && specs[0] == c.hkRestart && specs[1] == c.hkResetOnly && specs[2] == c.hkPanel &&
+            specs[3] == c.hkAudioMark)
+            return;
         parsed = true;
         specs[0] = c.hkRestart;
         specs[1] = c.hkResetOnly;
         specs[2] = c.hkPanel;
+        specs[3] = c.hkAudioMark;
         restart = ParseHotkey(c.hkRestart);
         resetOnly = ParseHotkey(c.hkResetOnly);
         panel = ParseHotkey(c.hkPanel);
+        mark = ParseHotkey(c.hkAudioMark);
         LogHotkey("Restart", c.hkRestart, restart);
         LogHotkey("ResetOnly", c.hkResetOnly, resetOnly);
         LogHotkey("Panel", c.hkPanel, panel);
+        if (c.audioDiag || kAudioTest) LogHotkey("AudioMark", c.hkAudioMark, mark);
         padfilter::SetChord(PadButtons(panel));
     }
 };
@@ -134,6 +150,22 @@ void SetPanel(bool open)
 }
 
 bool AlwaysInstalled() { return true; }   // 没开的过滤器：当成已经装好，不去装
+
+// 音效诊断（配置 AudioDiag=1）：和过滤器一样装不全就隔两秒再试
+bool InstallAudioDiag(std::string& info)
+{
+    const bool ok = audiodiag::Install(ModuleDir(), kVersion, info);
+    if (ok) {
+        std::lock_guard<std::mutex> lk(g_mx);
+        const Config& c = g_cfg;
+        Chat("Better-IN-Q：音效诊断已开启，听到异常时按 " + c.hkAudioMark + " 标记");
+        char b[256];
+        std::snprintf(b, sizeof(b), "配置：回据点再接 %d，只接任务 %d，翼龙 %d，缩短黑屏 %d，快速重置 %d，衣装修复 %d，猫饭 %d，全套 %d", c.reset,
+                      c.acceptOnly, c.wyvern, c.quickBlackout, c.quickReset, c.mantleFix, c.food != 0, !c.activeSet.empty());
+        audiodiag::Note(b);
+    }
+    return ok;
+}
 
 // 手柄、光标过滤：游戏的 XInput 可能晚一点才加载，装不上就隔两秒再试，最多试 2 分钟
 struct Filter {
@@ -214,12 +246,15 @@ DWORD WINAPI Worker(LPVOID)
     Filter filters[] = {{"手柄", padfilter::Install, padfilter::Installed},
                         {"光标", cursorfilter::Install, cursorfilter::Installed},
                         {"键鼠", kbmfilter::Install, kbmfilter::Installed},
-                        {"文件", filelog::Install, AlwaysInstalled}};
+                        {"文件", filelog::Install, AlwaysInstalled},
+                        {"音效诊断", InstallAudioDiag, AlwaysInstalled}};
     const bool fileLog = g_cfg.logFileLoads;   // 记音效文件（排查用，看配置）
     if (fileLog) {
         filters[3].installed = filelog::Installed;
         Log("文件：已启用音效文件读取记录");
     }
+    const bool audioDiag = g_cfg.audioDiag || kAudioTest;   // 音效诊断（排查用，看配置；改了要重开游戏）
+    if (audioDiag) filters[4].installed = audiodiag::Installed;
     ULONGLONG lastTick = 0, dirtyAt = 0;
     unsigned extraFSeen = 0;   // F13~F24 哪些已经记过日志（每个只记一次）
 
@@ -262,6 +297,11 @@ DWORD WINAPI Worker(LPVOID)
             Chat("Better-IN-Q：面板打不开，详见 BetterINQ.log");
         }
         const bool open = overlay::IsOpen();
+        if (audioDiag && in.Fired(hk.mark) && !capturing) {   // 听到音效不对：记下这一刻
+            const int n = audiodiag::Mark();
+            Log("音效诊断：标记 %d", n);
+            if (n) Chat("Better-IN-Q：已标记（第 " + std::to_string(n) + " 次）");
+        }
         const bool restartKey = in.Fired(hk.restart);       // 面板开着时不响应，免得在面板里误触
         const bool resetKey = in.Fired(hk.resetOnly);
         if (capturing) hk.panel.blockedBy = 0;              // 在录键：按的是要录的键，不算
@@ -279,11 +319,27 @@ DWORD WINAPI Worker(LPVOID)
                 inq::ApplyOptions(g_cfg);
                 dirtyAt = now;
             }
-            if (!open && restartKey) { Log("快捷键：重开"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
-            if (!open && resetKey) { Log("快捷键：只重置回据点"); padfilter::Trace(30000); inq::RequestRestart(g_cfg, true); }
+            if (!open && restartKey) {
+                Log("快捷键：重开");
+                audiodiag::Note(std::string("快捷键重开，") + (g_cfg.reset ? "回据点再接" : (g_cfg.acceptOnly ? "只接任务" : "直接重开")));
+                padfilter::Trace(30000);
+                inq::RequestRestart(g_cfg);
+            }
+            if (!open && resetKey) {
+                Log("快捷键：只重置回据点");
+                audiodiag::Note("快捷键只重置回据点");
+                padfilter::Trace(30000);
+                inq::RequestRestart(g_cfg, true);
+            }
 
             if (m.reqClose) { m.reqClose = false; SetPanel(false); }
-            if (m.reqRestart) { m.reqRestart = false; Log("面板：重开"); padfilter::Trace(30000); inq::RequestRestart(g_cfg); }
+            if (m.reqRestart) {
+                m.reqRestart = false;
+                Log("面板：重开");
+                audiodiag::Note("面板重开");
+                padfilter::Trace(30000);
+                inq::RequestRestart(g_cfg);
+            }
             if (!m.reqApplySet.empty()) {
                 Log("面板：原地换上");
                 inq::ApplySetInPlace(g_cfg, m.reqApplySet);
@@ -317,6 +373,7 @@ DWORD WINAPI Worker(LPVOID)
         if (fileLog)
             for (const std::string& line : filelog::Drain()) Log("%s", line.c_str());
         FlushChat();
+        if (audioDiag) audiodiag::Tick();
         ::Sleep(16);
     }
     return 0;

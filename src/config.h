@@ -40,6 +40,7 @@ struct Config {
     bool quickReset = true;     // 快速重置（CT 的 +1B71596 4→5，重置时跳过一段流程）
     bool logFileLoads = false;  // 把游戏读的音效文件写进日志（排查煌黑龙音效用，见 filelog.h）
     bool mantleFix = true;      // 黑龙开局脱衣装的修复（排查用：0 = 关掉做对照）
+    bool audioDiag = false;     // 音效诊断：把游戏和 Wwise 之间的声音调用全记下来（排查用，见 audiodiag.h）
     bool foodEveryQuest = false;  // 自己正常接任务出发时也换成插件的猫饭（关着 = 只有插件重开才换）
     int panelOpacity = 80;      // 面板不透明度 %，越小越透
     int debug = 0;
@@ -48,6 +49,7 @@ struct Config {
     std::string hkRestart = "LB+RB+LT+RT";
     std::string hkResetOnly;    // 只重置回据点（不接任务），默认不设
     std::string hkPanel = "View+Menu | Insert";
+    std::string hkAudioMark = "Home";   // 音效诊断开着时：听到音效不对按一下，记下这一刻
 
     std::vector<LoadoutSet> sets;         // 面板里就按这个顺序列
     std::map<int, FoodPreset> foods;

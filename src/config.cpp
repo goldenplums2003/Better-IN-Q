@@ -82,6 +82,7 @@ std::string Render(const Config& c)
     }
     if (c.logFileLoads) o += kv("LogFileLoads", num(c.logFileLoads), "1 = 把游戏读的音效文件写进日志（排查用）");
     if (!c.mantleFix) o += kv("MantleFix", num(c.mantleFix), "0 = 关掉黑龙开局脱衣装的修复（排查用）");
+    if (c.audioDiag) o += kv("AudioDiag", num(c.audioDiag), "1 = 记录音效诊断（排查用）");
     if (c.debug) o += kv("Debug", num(c.debug), "");
     o += "\r\n[Hotkeys]\r\n";
     o += "; 手柄：A B X Y LB RB LT RT LS RS Up Down Left Right View Menu\r\n";
@@ -90,6 +91,7 @@ std::string Render(const Config& c)
     o += kv("Restart", c.hkRestart, "重开");
     o += kv("ResetOnly", c.hkResetOnly, "只重置回据点（不接任务）");
     o += kv("Panel", c.hkPanel, "打开/关闭面板");
+    if (c.audioDiag) o += kv("AudioMark", c.hkAudioMark, "音效诊断：标记音效异常的时刻");
     o += "\r\n; 全套：Equip/Item 写游戏里的套装名字，或游戏列表里看到的编号\r\n";
     if (c.sets.empty())
         o += ";[Set.示例]\r\n;Equip=1\r\n;Item=1\r\n;LinkRadial=0\r\n;Food=1\r\n;Quest=66845\r\n";
@@ -208,6 +210,7 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
             else if (k == "QuickReset") cfg.quickReset = Bool(v);
             else if (k == "LogFileLoads") cfg.logFileLoads = Bool(v);
             else if (k == "MantleFix") cfg.mantleFix = Bool(v);
+            else if (k == "AudioDiag") cfg.audioDiag = Bool(v);
             else if (k == "FoodEveryQuest") cfg.foodEveryQuest = Bool(v);
             else if (k == "PanelOpacity") cfg.panelOpacity = n < 30 ? 30 : (n > 100 ? 100 : n);
             else if (k == "Debug") cfg.debug = n;
@@ -224,6 +227,7 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
             if (k == "Restart") cfg.hkRestart = v;
             else if (k == "ResetOnly") cfg.hkResetOnly = v;
             else if (k == "Panel") cfg.hkPanel = v;
+            else if (k == "AudioMark") cfg.hkAudioMark = v;
         } else if (curSet) {
             if (k == "Equip") curSet->equip = v;
             else if (k == "Item") curSet->item = v;

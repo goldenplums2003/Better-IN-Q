@@ -8,6 +8,7 @@
 // ============================================================================
 #include "inq.h"
 
+#include "earfix.h"
 #include "foodgate.h"
 #include "gamedata.h"
 #include "game.h"
@@ -1201,6 +1202,22 @@ std::vector<NamedLoadout> ListItemLoadouts()
 // ---------------------------------------------------------------------------
 //  每 100ms（CT 的 Lua 定时器）
 // ---------------------------------------------------------------------------
+// 音效丢失的修复（见 earfix.h）：击杀镜头没放完就重开，「按角色算距离」的开关会一直停在关
+void EarTick(bool loading)
+{
+    static earfix::Keeper s_ear;
+    static int s_known = -1;
+    if (s_known < 0) {
+        s_known = earfix::Known() ? 1 : 0;
+        Log(s_known ? "音效：近身听声修复开启" : "音效：近身听声开关的代码不匹配，修复未启用");
+    }
+    if (!s_known) return;
+    const int r = s_ear.Step(loading, ::GetTickCount64());
+    if (r & earfix::Keeper::kRestored) Log("音效：近身听声停在关闭，读盘时已恢复");
+    else if (r & earfix::Keeper::kTimeout) Log("音效：近身听声关闭超过 30 秒，已恢复");
+    else if (r & earfix::Keeper::kChanged) Log("音效：近身听声 %d", s_ear.last);
+}
+
 void Tick(const Config& cfg)
 {
     TraceTick();
@@ -1290,6 +1307,7 @@ void Tick(const Config& cfg)
         ThreadProfileStart();
     }
     g_wasLoading = loading;
+    EarTick(loading);
     ThreadProfileTick(loading);
     MantleTick();
     SiteTick();

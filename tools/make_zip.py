@@ -2,19 +2,21 @@
 # 打发布包（狩技盒子拖进去就能装，也可以直接解压到游戏根目录）。
 #   py -3 tools/make_zip.py [输出目录] [--test]
 #   --test：打测试版（out/test/BetterINQ.dll，先 sh build.sh testdll），包名带「测试版」
+#   --audio：打音效诊断测试版（out/audiotest/BetterINQ.dll，先 sh build.sh audiotest），多带一份音效诊断说明
 #
 # zip 根目录是 nativePC\，文件名就是盒子里显示的 mod 名。
 # 不带配置文件：插件第一次运行自己生成 BetterINQ.ini，这样它不归盒子管，
 # 以后用盒子更新/卸载都不会冲掉玩家改过的设置。
 import hashlib, os, sys, zipfile
 
-VER = 'v0.8.2'
+VER = 'v1.0.0'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-TEST = '--test' in sys.argv[1:]
-ARGS = [a for a in sys.argv[1:] if a != '--test']
+AUDIO = '--audio' in sys.argv[1:]
+TEST = AUDIO or '--test' in sys.argv[1:]
+ARGS = [a for a in sys.argv[1:] if a not in ('--test', '--audio')]
 OUT_DIR = ARGS[0] if ARGS else os.path.join(ROOT, 'out')
-ZIP = os.path.join(OUT_DIR, 'Better-IN-Q %s%s.zip' % (VER, ' 测试版' if TEST else ''))
-DLL = os.path.join(ROOT, 'out', 'test', 'BetterINQ.dll') if TEST else os.path.join(ROOT, 'out', 'BetterINQ.dll')
+ZIP = os.path.join(OUT_DIR, 'Better-IN-Q %s%s.zip' % (VER, ' 音效诊断测试版' if AUDIO else ' 测试版' if TEST else ''))
+DLL = os.path.join(ROOT, 'out', 'audiotest' if AUDIO else 'test', 'BetterINQ.dll') if TEST else os.path.join(ROOT, 'out', 'BetterINQ.dll')
 
 PLUG = 'nativePC/plugins/'
 DATA = PLUG + 'BetterINQ/'
@@ -32,6 +34,9 @@ FILES = [
     (DATA + '说明.txt', text_for_windows(os.path.join(ROOT, 'dist', '说明.txt'))),
     (DATA + '第三方许可-Dear ImGui.txt', text_for_windows(os.path.join(ROOT, 'third_party', 'imgui', 'LICENSE.txt'))),
 ]
+
+if AUDIO:
+    FILES.append((DATA + '音效诊断说明.txt', text_for_windows(os.path.join(ROOT, 'dist', '音效诊断说明.txt'))))
 
 os.makedirs(OUT_DIR, exist_ok=True)
 if os.path.exists(ZIP):
@@ -61,6 +66,8 @@ with zipfile.ZipFile(ZIP) as z:
         print('!! DLL 里找不到版本号 %s，是不是没重新编译' % VER[1:]); bad += 1
     if ('测试版'.encode('utf-8') in dll) != TEST:
         print('!! DLL %s测试版，和要打的包对不上' % ('是' if not TEST else '不是')); bad += 1
+    if ('音效诊断测试版'.encode('utf-8') in dll) != AUDIO:
+        print('!! DLL 和要打的包对不上（音效诊断）'); bad += 1
     doc = z.read(DATA + '说明.txt').decode('utf-8-sig')
     if VER not in doc.splitlines()[0]:
         print('!! 说明.txt 标题不是 %s' % VER); bad += 1

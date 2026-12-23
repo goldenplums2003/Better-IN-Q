@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <mutex>
 
 namespace hook {
@@ -202,6 +203,80 @@ bool InstallCtxHook(std::uintptr_t site, std::size_t len, Handler h,
 
     const std::uintptr_t stub = Commit(e);
     return stub && PatchJump(site, len, stub);
+}
+
+namespace {
+
+bool SafeRead(std::uintptr_t a, void* buf, std::size_t n)
+{
+    SIZE_T got = 0;
+    return ::ReadProcessMemory(::GetCurrentProcess(), reinterpret_cast<const void*>(a), buf, n, &got) && got == n;
+}
+
+// a 处是一条无条件跳转时返回它要去的地方（E9 rel32、FF 25 [rip+d]、48 B8 imm64 / FF E0），不是返回 0
+std::uintptr_t JumpTarget(std::uintptr_t a)
+{
+    std::uint8_t b[14] = {};
+    if (!SafeRead(a, b, sizeof(b))) return 0;
+    std::int32_t d = 0;
+    std::uint64_t q = 0;
+    if (b[0] == 0xE9) {
+        std::memcpy(&d, b + 1, 4);
+        return a + 5 + (std::intptr_t)d;
+    }
+    if (b[0] == 0xFF && b[1] == 0x25) {
+        std::memcpy(&d, b + 2, 4);
+        return SafeRead(a + 6 + (std::intptr_t)d, &q, 8) ? (std::uintptr_t)q : 0;
+    }
+    if (b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) {
+        std::memcpy(&q, b + 2, 8);
+        return (std::uintptr_t)q;
+    }
+    return 0;
+}
+
+} // namespace
+
+std::string OwnerOf(std::uintptr_t addr)
+{
+    for (int k = 0; k < 4 && addr; ++k, addr = JumpTarget(addr)) {
+        HMODULE m = nullptr;
+        if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                  reinterpret_cast<LPCWSTR>(addr), &m) || !m)
+            continue;
+        wchar_t path[MAX_PATH] = {};
+        if (!::GetModuleFileNameW(m, path, MAX_PATH)) return "";
+        const wchar_t* s = std::wcsrchr(path, L'\\');
+        char out[MAX_PATH * 3] = {};
+        ::WideCharToMultiByte(CP_UTF8, 0, s ? s + 1 : path, -1, out, sizeof(out), nullptr, nullptr);
+        return out;
+    }
+    return "";
+}
+
+int InstallCtxHookChain(std::uintptr_t site, std::size_t len, Handler h,
+                        const std::uint8_t* want, std::size_t n, std::string& why)
+{
+    why.clear();
+    std::uint8_t now[16] = {};
+    if (n > sizeof(now) || !SafeRead(site, now, n < 14 ? 14 : n)) { why = "读不了"; return 0; }
+    if (std::memcmp(now, want, n) == 0) {
+        if (InstallCtxHook(site, len, h, want, len)) return 1;
+        why = "内存或跳板不够";
+        return 0;
+    }
+    char hex[48] = {};
+    for (int i = 0; i < 14; ++i) std::snprintf(hex + 3 * i, 4, "%02x ", now[i]);
+    const std::uintptr_t to = JumpTarget(site);
+    if (!to) { why = std::string("字节不符 ") + hex; return 0; }
+    const std::string who = OwnerOf(to);
+    // 「被覆盖的原指令」换成一条绝对跳转：调完我们的，照旧去它那里
+    std::uint8_t go[14] = {0xFF, 0x25, 0, 0, 0, 0};
+    const std::uint64_t t = to;
+    std::memcpy(go + 6, &t, 8);
+    const bool ok = InstallCtxHook(site, 5, h, go, sizeof(go));
+    why = std::string(ok ? "串在 " : "挂不上，已被改 ") + (who.empty() ? "不明模块" : who) + (ok ? " 前面 " : " ") + hex;
+    return ok ? 2 : 0;
 }
 
 bool InstallCallGate(std::uintptr_t site, volatile std::int32_t* flag,

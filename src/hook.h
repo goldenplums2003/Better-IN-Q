@@ -66,6 +66,14 @@ bool WriteMem(std::uintptr_t addr, const void* bytes, std::size_t n);
 bool InstallCtxHook(std::uintptr_t site, std::size_t len, Handler h,
                     const std::uint8_t* displaced, std::size_t dlen);
 
+// 同上，但先核对那里的字节（want[0..n)），而且能和别的插件共存：那里已经被别人挂过（开头是跳转）时串在它前面——
+// 先调 handler，再跳去它原来要去的地方。返回 1 = 正常挂上，2 = 串在别人前面，0 = 没挂上；
+// 后两种 why 写明现在是什么字节、跳去哪个模块
+int InstallCtxHookChain(std::uintptr_t site, std::size_t len, Handler h,
+                        const std::uint8_t* want, std::size_t n, std::string& why);
+// addr 属于哪个模块（只有文件名）；是别人申请的一小段跳板就顺着跳转往下找几步。找不到返回空
+std::string OwnerOf(std::uintptr_t addr);
+
 // 「call 闸门」：site 是一条 5 字节 call rel32。*flag == skipWhen 时跳过这次调用
 // （setOnSkip >= 0 时顺手把 *flag 改成它），否则照常调用原目标。
 bool InstallCallGate(std::uintptr_t site, volatile std::int32_t* flag,
