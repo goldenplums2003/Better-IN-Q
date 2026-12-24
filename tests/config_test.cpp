@@ -401,6 +401,49 @@ int main()
         ::DeleteFileW(p.c_str());
     }
 
+    // 界面语言：三种语言每句都有字，{0} {1} 这些空位对得上
+    {
+        int empty = 0, holes = 0;
+        for (int i = 0; i < (int)Str::Count; ++i) {
+            auto marks = [&](Lang l) {
+                std::vector<char> r;
+                for (const char* p = TextOf((Str)i, l); *p; ++p)
+                    if (p[0] == '{' && p[1] && p[2] == '}') r.push_back(p[1]);
+                std::sort(r.begin(), r.end());
+                return r;
+            };
+            for (Lang l : {Lang::Zh, Lang::En, Lang::Ja}) empty += !*TextOf((Str)i, l);
+            if (marks(Lang::En) != marks(Lang::Zh) || marks(Lang::Ja) != marks(Lang::Zh)) {
+                ++holes;
+                std::printf("  空位对不上：%s\n", TextOf((Str)i, Lang::Zh));
+            }
+        }
+        CHECK(!empty && !holes, "%d 句文字三种语言都齐，空位一致", (int)Str::Count);
+
+        Config c;
+        SetLang(Lang::En);
+        CHECK(c.FoodName(2) == "Meal 2" && TF(Str::SumBase, 50, 25) == "HP+50 Sta+25", "切到英文：%s", c.FoodName(2).c_str());
+        SetLang(Lang::Ja);
+        CHECK(c.FoodName(kFoodCurrent) == "現在のネコ飯", "切到日文：%s", c.FoodName(kFoodCurrent).c_str());
+        SetLang(Lang::Zh);
+        CHECK(TF(Str::DeleteWhat, "{0}{1}") == "删除「{0}{1}」？", "名字里碰巧有 {0} 也照原样显示");
+
+        const std::wstring p = L"out\\config_test_lang.ini";
+        std::string err;
+        Config r;
+        c.language = "ja";
+        CHECK(SaveConfig(p, c) && LoadConfig(p, r, err) && r.language == "ja", "语言存了能读回来（%s）", r.language.c_str());
+        WriteFile8(p, "[General]\r\nQuestID=1\r\n");
+        CHECK(LoadConfig(p, r, err) && r.language == "zh", "老配置没有语言这一项：中文");
+        WriteFile8(p, "[General]\r\nLanguage=fr\r\n");
+        CHECK(LoadConfig(p, r, err) && r.language == "zh", "不认识的语言：中文");
+        ::DeleteFileW(p.c_str());
+        LoadConfig(p, r, err);
+        const int sys = PRIMARYLANGID(::GetUserDefaultUILanguage());
+        CHECK(r.language == (sys == LANG_CHINESE ? "zh" : sys == LANG_JAPANESE ? "ja" : "en"), "第一次运行：跟系统语言（%s）", r.language.c_str());
+        ::DeleteFileW(p.c_str());
+    }
+
     std::printf("\n%s（%d 项失败）\n", g_fail ? "有失败" : "全部通过", g_fail);
     return g_fail ? 1 : 0;
 }

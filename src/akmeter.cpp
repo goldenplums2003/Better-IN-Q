@@ -4,6 +4,7 @@
 //  结构偏移都是反汇编 15.23.00 认的。装之前每个取样点先核对原始字节，不符就不装那一处。
 // ============================================================================
 #include "akmeter.h"
+#include "lang.h"
 
 #include <windows.h>
 
@@ -694,7 +695,7 @@ bool Install(std::string& info, bool& retry)
     if (g_settled) return g_allOk;
     if (!Safe<std::uintptr_t>(kAudioMgr)) {
         retry = true;
-        info = "Wwise 还没初始化";
+        info = Tr("Wwise 还没初始化");
         return false;
     }
     // 声音线程整帧拿着这把锁：拿到它，就没有线程正在执行要改的代码
@@ -703,7 +704,7 @@ bool Install(std::string& info, bool& retry)
     while (!::TryEnterCriticalSection(cs)) {
         if (::GetTickCount64() - t0 > 3000) {
             retry = true;
-            info = "拿不到 Wwise 的锁";
+            info = Tr("拿不到 Wwise 的锁");
             return false;
         }
         ::Sleep(0);
@@ -714,11 +715,11 @@ bool Install(std::string& info, bool& retry)
         const int r = hook::InstallCtxHookChain(s.at, s.len, s.h, s.want, s.len, why);
         s.done = r != 0;
         if (!s.done) g_allOk = false;
-        if (r != 1) info += std::string(s.name) + "：" + why + "；";
+        if (r != 1) info += std::string(Tr(s.name)) + Tr("：") + why + Tr("；");
     }
     ::LeaveCriticalSection(cs);
     g_settled = true;
-    if (info.empty()) info = "已开启";
+    if (info.empty()) info = Tr("已开启");
     return g_allOk;
 }
 

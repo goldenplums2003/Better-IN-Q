@@ -9,7 +9,7 @@
 # 以后用盒子更新/卸载都不会冲掉玩家改过的设置。
 import hashlib, os, sys, zipfile
 
-VER = 'v1.0.1'
+VER = 'v1.1.0'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 AUDIO = '--audio' in sys.argv[1:]
 TEST = AUDIO or '--test' in sys.argv[1:]
@@ -32,6 +32,8 @@ FILES = [
     # (zip 里的路径, 内容)
     (PLUG + 'BetterINQ.dll', open(DLL, 'rb').read()),
     (DATA + '说明.txt', text_for_windows(os.path.join(ROOT, 'dist', '说明.txt'))),
+    (DATA + 'Readme_EN.txt', text_for_windows(os.path.join(ROOT, 'dist', 'Readme_EN.txt'))),
+    (DATA + 'Readme_JA.txt', text_for_windows(os.path.join(ROOT, 'dist', 'Readme_JA.txt'))),
     (DATA + '第三方许可-Dear ImGui.txt', text_for_windows(os.path.join(ROOT, 'third_party', 'imgui', 'LICENSE.txt'))),
 ]
 
@@ -64,15 +66,17 @@ with zipfile.ZipFile(ZIP) as z:
     dll = z.read(PLUG + 'BetterINQ.dll')
     if VER[1:].encode() not in dll or 'Better-IN-Q'.encode('utf-8') not in dll:
         print('!! DLL 里找不到版本号 %s，是不是没重新编译' % VER[1:]); bad += 1
-    if ('测试版'.encode('utf-8') in dll) != TEST:
+    # 对照表里也有「测试版」三个字，所以连着版本号一起找
+    if any((VER[1:] + t).encode('utf-8') in dll for t in (' 测试版', ' 音效诊断测试版')) != TEST:
         print('!! DLL %s测试版，和要打的包对不上' % ('是' if not TEST else '不是')); bad += 1
-    if ('音效诊断测试版'.encode('utf-8') in dll) != AUDIO:
+    if ((VER[1:] + ' 音效诊断测试版').encode('utf-8') in dll) != AUDIO:
         print('!! DLL 和要打的包对不上（音效诊断）'); bad += 1
-    doc = z.read(DATA + '说明.txt').decode('utf-8-sig')
-    if VER not in doc.splitlines()[0]:
-        print('!! 说明.txt 标题不是 %s' % VER); bad += 1
-    if "Stracker's Loader" not in doc:
-        print('!! 说明里没写前置'); bad += 1
+    for name in ('说明.txt', 'Readme_EN.txt', 'Readme_JA.txt'):   # src/updater.cpp 的 kDocs 也是这三个
+        doc = z.read(DATA + name).decode('utf-8-sig')
+        if VER not in doc.splitlines()[0] or doc.count(VER[1:]) < 2:
+            print('!! %s 里的版本号不是 %s' % (name, VER)); bad += 1
+        if "Stracker's Loader" not in doc:
+            print('!! %s 里没写前置' % name); bad += 1
 
 print('\n%s' % ('有问题' if bad else '打包完成，内容逐个校验通过'))
 sys.exit(1 if bad else 0)

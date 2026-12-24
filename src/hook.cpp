@@ -1,4 +1,5 @@
 #include "hook.h"
+#include "lang.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -259,23 +260,23 @@ int InstallCtxHookChain(std::uintptr_t site, std::size_t len, Handler h,
 {
     why.clear();
     std::uint8_t now[16] = {};
-    if (n > sizeof(now) || !SafeRead(site, now, n < 14 ? 14 : n)) { why = "读不了"; return 0; }
+    if (n > sizeof(now) || !SafeRead(site, now, n < 14 ? 14 : n)) { why = Tr("读不了"); return 0; }
     if (std::memcmp(now, want, n) == 0) {
         if (InstallCtxHook(site, len, h, want, len)) return 1;
-        why = "内存或跳板不够";
+        why = Tr("内存或跳板不够");
         return 0;
     }
     char hex[48] = {};
     for (int i = 0; i < 14; ++i) std::snprintf(hex + 3 * i, 4, "%02x ", now[i]);
     const std::uintptr_t to = JumpTarget(site);
-    if (!to) { why = std::string("字节不符 ") + hex; return 0; }
+    if (!to) { why = std::string(Tr("字节不符 ")) + hex; return 0; }
     const std::string who = OwnerOf(to);
     // 「被覆盖的原指令」换成一条绝对跳转：调完我们的，照旧去它那里
     std::uint8_t go[14] = {0xFF, 0x25, 0, 0, 0, 0};
     const std::uint64_t t = to;
     std::memcpy(go + 6, &t, 8);
     const bool ok = InstallCtxHook(site, 5, h, go, sizeof(go));
-    why = std::string(ok ? "串在 " : "挂不上，已被改 ") + (who.empty() ? "不明模块" : who) + (ok ? " 前面 " : " ") + hex;
+    why = std::string(ok ? Tr("串在 ") : Tr("挂不上，已被改 ")) + (who.empty() ? Tr("不明模块") : who) + (ok ? Tr(" 前面 ") : " ") + hex;
     return ok ? 2 : 0;
 }
 
@@ -443,11 +444,11 @@ std::vector<void*> ForeignHooksFor(void* api, void* ours)
         char name[MAX_PATH] = {};
         ::GetModuleFileNameA(m, name, MAX_PATH);
         const char* base = std::strrchr(name, '\\');
-        who += std::string(base ? base + 1 : name) + (h ? "（有）" : "（无）") + " ";
+        who += std::string(base ? base + 1 : name) + (h ? Tr("（有）") : Tr("（无）")) + " ";
         if (h && h != ours && h != api) out.push_back(h);
     }
     char d[160];
-    std::snprintf(d, sizeof(d), "模块 %zu 个（K32Enum %d、快照 %d），导出 InputHookFor 的 %d 个：", mods.size(), viaPsapi,
+    std::snprintf(d, sizeof(d), Tr("模块 %zu 个（K32Enum %d、快照 %d），导出 InputHookFor 的 %d 个："), mods.size(), viaPsapi,
                   viaSnap, exporters);
     g_diag = d + who;
     return out;
@@ -483,7 +484,7 @@ int ReplaceChained(std::uintptr_t base, void* api, void* newPtr, void** orig, st
             if (it->first == api && it->second == newPtr) { g_chain.erase(it); break; }
         return 0;
     }
-    if (where && foreign && chosen != api) *where += "（位于其他插件之后）";
+    if (where && foreign && chosen != api) *where += Tr("（位于其他插件之后）");
     return total;
 }
 

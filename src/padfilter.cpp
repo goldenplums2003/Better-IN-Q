@@ -121,7 +121,7 @@ std::string Names(unsigned m)
     };
     std::string s;
     for (const auto& n : kNames)
-        if (m & n.bit) { if (!s.empty()) s += '+'; s += n.name; }
+        if (m & n.bit) { if (!s.empty()) s += '+'; s += Tr(n.name); }
     if (m & 0x0400) s += s.empty() ? "Guide" : "+Guide";
     return s.empty() ? "-" : s;
 }
@@ -216,10 +216,10 @@ bool Install(std::string& info)
             else g_orig[slot] = nullptr;
         }
     }
-    if (!anyModule) { info = "游戏尚未加载 XInput"; return false; }
-    if (n == 0) { info = "游戏模块中未找到 XInputGetState 指针；" + hook::ChainDiag(); return false; }
+    if (!anyModule) { info = Tr("游戏尚未加载 XInput"); return false; }
+    if (n == 0) { info = Tr("游戏模块中未找到 XInputGetState 指针；") + hook::ChainDiag(); return false; }
     g_installed = true;
-    info = "已替换 " + std::to_string(n) + " 处";
+    info = Tr("已替换 ") + std::to_string(n) + Tr(" 处");
     return true;
 }
 

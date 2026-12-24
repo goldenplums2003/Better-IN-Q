@@ -337,7 +337,7 @@ bool BytesAre(std::uintptr_t a, const char* hex)
 
 std::string Hex(std::uintptr_t a, std::size_t n)
 {
-    if (!Readable(a, n)) return "(无法读取)";
+    if (!Readable(a, n)) return Tr("(无法读取)");
     std::string s;
     char b[4];
     for (std::size_t i = 0; i < n; ++i) {
@@ -353,7 +353,7 @@ template <class T> bool PatchValue(std::uintptr_t a, T expect, T to, const char*
     std::memcpy(&cur, reinterpret_cast<const void*>(a), sizeof(T));
     if (std::memcmp(&cur, &expect, sizeof(T)) != 0) {
         Log("补丁：%s 未修改，当前值与原值不符（%s）", what, Hex(a, sizeof(T)).c_str());
-        rep += std::string("·") + what + " 未修改（已被修改或版本不同）\n";
+        rep += std::string("·") + what + Tr(" 未修改（已被修改或版本不同）\n");
         return false;
     }
     hook::WriteMem(a, &to, sizeof(T));
@@ -377,7 +377,7 @@ bool Install(const Config& cfg, std::string& report)
     report.clear();
     std::uintptr_t tb = 0;
     std::size_t tl = 0;
-    if (!hook::TextRange(EXE, tb, tl)) { report = "游戏代码段读取失败"; return false; }
+    if (!hook::TextRange(EXE, tb, tl)) { report = Tr("游戏代码段读取失败"); return false; }
 
     // Steam 的壳要等游戏自己把代码解开。等到固定点位的原始字节出现（最多 3 分钟）。
     struct Fixed { std::uintptr_t at; const char* bytes; const char* name; };
@@ -398,7 +398,7 @@ bool Install(const Config& cfg, std::string& report)
     ::Sleep(1500);   // 让同时启动的别的模组先打完它们的补丁，再看现场
     Log("启动：代码段就绪，等待 %llu ms", (unsigned long long)(::GetTickCount64() - t0));
 
-    if (!hook::InitArena(tb, tb + tl)) { report = "可执行内存申请失败"; return false; }
+    if (!hook::InitArena(tb, tb + tl)) { report = Tr("可执行内存申请失败"); return false; }
     if (hook::ArenaFar())
         Log("挂钩：跳板内存 %p，距模块过远，经 .text 尾部中转（剩余 %zu 字节）",
             (void*)hook::ArenaBase(), hook::CaveFree());
@@ -410,13 +410,13 @@ bool Install(const Config& cfg, std::string& report)
         if (ok) { Log("挂钩：%s 安装成功", name); return; }
         core = false;
         Log("挂钩：%s 安装失败：%s", name, why.c_str());
-        report += std::string("·") + name + "：" + why + "\n";
+        report += std::string("·") + name + Tr("：") + why + "\n";
     };
 
     // 特征码：必须恰好一处
     const auto h1 = hook::FindAll(tb, tl, kAobApplyResetAndEquip);
     const auto h2 = hook::FindAll(tb, tl, kAobQuestLoad);
-    Log("挂钩：ApplyResetAndEquip 特征码 %zu 处%s", h1.size(), h1.size() == 1 ? "" : "（应为 1 处）");
+    Log("挂钩：ApplyResetAndEquip 特征码 %zu 处%s", h1.size(), h1.size() == 1 ? "" : Tr("（应为 1 处）"));
     Log("挂钩：QuestLoad 特征码 %zu 处", h2.size());
 
     // 固定点位
@@ -430,19 +430,19 @@ bool Install(const Config& cfg, std::string& report)
     if (h1.size() == 1 && h2.size() == 1 && fixedOk[0] && fixedOk[1] && fixedOk[2]) {
         static const std::uint8_t d1[] = {0x48, 0x8B, 0xCB, 0xFF, 0x50, 0x70};
         static const std::uint8_t d2[] = {0xF7, 0x81, 0x98, 0x22, 0x00, 0x00, 0x11, 0x00, 0x00, 0x80};
-        need(hook::InstallCtxHook(h1[0], 6, OnApplyResetAndEquip, d1, sizeof(d1)), "ApplyResetAndEquip", "挂钩失败");
-        need(hook::InstallCtxHook(h2[0], 10, OnQuestLoad, d2, sizeof(d2)), "QuestLoad", "挂钩失败");
-        need(hook::InstallCallGate(kBaseLoad, &g.restart, 2, -1), "BaseLoad", "挂钩失败");
-        need(hook::InstallCallGate(kBaseLoad2, &g.restart, 2, 3), "BaseLoad2", "挂钩失败");
-        need(hook::InstallCallGate(kQuickLoad, &g.restart, 2, -1), "QuickLoad", "挂钩失败");
+        need(hook::InstallCtxHook(h1[0], 6, OnApplyResetAndEquip, d1, sizeof(d1)), "ApplyResetAndEquip", Tr("挂钩失败"));
+        need(hook::InstallCtxHook(h2[0], 10, OnQuestLoad, d2, sizeof(d2)), "QuestLoad", Tr("挂钩失败"));
+        need(hook::InstallCallGate(kBaseLoad, &g.restart, 2, -1), "BaseLoad", Tr("挂钩失败"));
+        need(hook::InstallCallGate(kBaseLoad2, &g.restart, 2, 3), "BaseLoad2", Tr("挂钩失败"));
+        need(hook::InstallCallGate(kQuickLoad, &g.restart, 2, -1), "QuickLoad", Tr("挂钩失败"));
     } else {
         core = false;
-        report += "·重开相关代码不匹配，可能是游戏版本不同或已被其他模组修改"
-                  "（同时开着 IN-Q.exe 也会这样）\n";
-        if (h1.size() != 1) report += "  ApplyResetAndEquip 特征码找到 " + std::to_string(h1.size()) + " 处\n";
-        if (h2.size() != 1) report += "  QuestLoad 特征码找到 " + std::to_string(h2.size()) + " 处\n";
+        report += Tr("·重开相关代码不匹配，可能是游戏版本不同或已被其他模组修改"
+                  "（同时开着 IN-Q.exe 也会这样）\n");
+        if (h1.size() != 1) report += Tr("  ApplyResetAndEquip 特征码找到 ") + std::to_string(h1.size()) + Tr(" 处\n");
+        if (h2.size() != 1) report += Tr("  QuestLoad 特征码找到 ") + std::to_string(h2.size()) + Tr(" 处\n");
         for (int i = 0; i < 3; ++i)
-            if (!fixedOk[i]) report += std::string("  ") + fixed[i].name + " 已被修改\n";
+            if (!fixedOk[i]) report += std::string("  ") + fixed[i].name + Tr(" 已被修改\n");
     }
 
     // 黑龙开局脱衣装的修复：函数开头，rsi==0 时直接返回。这是修 bug，一直开着
@@ -471,12 +471,12 @@ bool Install(const Config& cfg, std::string& report)
             const std::uintptr_t s = hook::Commit(e);
             if (s && hook::PatchJump(kMantleLoad, 6, s)) {
                 g_mantleFixOn = cfg.mantleFix;
-                Log(cfg.mantleFix ? "挂钩：MantleLoad 安装成功，衣装修复开启" : "挂钩：MantleLoad 安装成功，衣装修复关闭（MantleFix=0，仅记录）");
+                Log(cfg.mantleFix ? Tr("挂钩：MantleLoad 安装成功，衣装修复开启") : Tr("挂钩：MantleLoad 安装成功，衣装修复关闭（MantleFix=0，仅记录）"));
             } else {
-                report += "·衣装修复安装失败\n";
+                report += Tr("·衣装修复安装失败\n");
             }
         } else {
-            report += "·衣装修复未安装，该处已被其他模组修改（如 MantleRemover）\n";
+            report += Tr("·衣装修复未安装，该处已被其他模组修改（如 MantleRemover）\n");
         }
     }
 
@@ -489,12 +489,12 @@ bool Install(const Config& cfg, std::string& report)
         g_quickResetKnown = cur == 4;
         if (!g_quickResetKnown) {
             Log("补丁：快速重置未修改，当前值与原值不符（%s）", Hex(kQuickReset, 4).c_str());
-            if (cfg.quickReset) report += "·快速重置未修改，原值不匹配\n";
+            if (cfg.quickReset) report += Tr("·快速重置未修改，原值不匹配\n");
         }
     }
     if (cfg.quickBlackout) {
-        PatchValue<float>(kBlackOut1, 1.4f, 0.1f, "转场黑屏1", report);
-        PatchValue<float>(kBlackOut2, 0.5f, 0.1f, "转场黑屏2", report);
+        PatchValue<float>(kBlackOut1, 1.4f, 0.1f, Tr("转场黑屏1"), report);
+        PatchValue<float>(kBlackOut2, 0.5f, 0.1f, Tr("转场黑屏2"), report);
     }
 
     ApplyOptions(cfg);
@@ -515,7 +515,7 @@ void SyncQuickReset()
         Log("快速重置：值已被修改为 %u，停止管理", cur);
         return;
     }
-    if (hook::WriteMem(kQuickReset, &want, 4)) Log("快速重置：%s", g_wantQuickReset ? "开" : "关");
+    if (hook::WriteMem(kQuickReset, &want, 4)) Log("快速重置：%s", g_wantQuickReset ? Tr("开") : Tr("关"));
 }
 
 // 诊断：游戏这会儿占的内存、开着的句柄。重开多次后音效变差 / 消失，看是不是每重开一次就漏掉一些
@@ -527,14 +527,14 @@ void LogUsage(const char* when)
         pm.PrivateUsage = 0;
     DWORD handles = 0;
     ::GetProcessHandleCount(::GetCurrentProcess(), &handles);
-    const char* mode = g.optAcceptOnly ? "只接任务" : (g.optReset ? "回据点再接" : "直接重开");
+    const char* mode = g.optAcceptOnly ? Tr("只接任务") : (g.optReset ? Tr("回据点再接") : Tr("直接重开"));
     // 窗口对象（窗口、钩子、输入法上下文……，每个进程最多一万个）：开面板时建临时窗口报过「用光了」，盯着看它涨不涨。
     // GetGuiResources：1 = 现在的窗口对象数，4 = 最多到过多少，0 = GDI 对象数
     const HANDLE me = ::GetCurrentProcess();
     Log("%s：内存 %llu MB，句柄 %lu，窗口对象 %lu（峰值 %lu），GDI %lu；已重开 %d 次，%s，快速重置%s", when,
         (unsigned long long)(pm.PrivateUsage >> 20), handles, (unsigned long)::GetGuiResources(me, 1),
         (unsigned long)::GetGuiResources(me, 4), (unsigned long)::GetGuiResources(me, 0), g_restartCount, mode,
-        g_wantQuickReset ? "开" : "关");
+        g_wantQuickReset ? Tr("开") : Tr("关"));
 }
 
 // ---------------------------------------------------------------------------
@@ -563,16 +563,17 @@ void LogRestartMoment(bool resetOnly)
     const std::uintptr_t a = P(pPlayerA);
     const std::uintptr_t pl = a ? P(a + 0x108) : 0;
     const std::uintptr_t hc = pl ? P(pl + 0x7670) : 0;
-    char vit[96] = "玩家数据读取失败";
+    char vit[128];
+    std::snprintf(vit, sizeof(vit), "%s", Tr("玩家数据读取失败"));
     if (hc && Readable(hc + 0x60, 8) && Readable(pl + 0x62B8, 4)) {
         const float maxHp = Rd<float>(hc + 0x60), hp = Rd<float>(hc + 0x64);
-        std::snprintf(vit, sizeof(vit), "体力 %.0f/%.0f%s，动作 %u", hp, maxHp, hp <= 0 ? "，倒地" : "",
+        std::snprintf(vit, sizeof(vit), Tr("体力 %.0f/%.0f%s，动作 %u"), hp, maxHp, hp <= 0 ? Tr("，倒地") : "",
                       Rd<std::uint32_t>(pl + 0x62B8));
     }
-    const char* mode = resetOnly ? "只重置回据点" : (g.optAcceptOnly ? "只接任务" : (g.optReset ? "回据点再接" : "直接重开"));
+    const char* mode = resetOnly ? Tr("只重置回据点") : (g.optAcceptOnly ? Tr("只接任务") : (g.optReset ? Tr("回据点再接") : Tr("直接重开")));
     const long long since = g_loadDoneAt ? (long long)((::GetTickCount64() - g_loadDoneAt) / 1000) : -1;
     Log("重开：第 %d 次，距上次读盘 %lld 秒，场景 %d，柜台 %d，%s，%s，快速重置%s", g_restartCount, since, st, ui, vit, mode,
-        g_wantQuickReset ? "开" : "关");
+        g_wantQuickReset ? Tr("开") : Tr("关"));
 }
 
 struct ThreadCpu {
@@ -625,7 +626,7 @@ std::vector<ThreadCpu> SnapshotThreads(std::string* why = nullptr)
         ::CloseHandle(snap);
     }
     if (!r.empty()) return r;
-    std::snprintf(note, sizeof(note), "线程快照失败（err=%lu，本进程 %d 条，OpenThread err=%lu）", (unsigned long)snapErr, seen, (unsigned long)openErr);
+    std::snprintf(note, sizeof(note), Tr("线程快照失败（err=%lu，本进程 %d 条，OpenThread err=%lu）"), (unsigned long)snapErr, seen, (unsigned long)openErr);
 
     typedef LONG(NTAPI * NextFn)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE);
     static const NextFn next = reinterpret_cast<NextFn>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtGetNextThread"));
@@ -647,8 +648,8 @@ std::vector<ThreadCpu> SnapshotThreads(std::string* why = nullptr)
         }
     }
     if (why) {
-        char more[80];
-        std::snprintf(more, sizeof(more), "，改用 NtGetNextThread，获取 %zu 条（状态 0x%08lx）", r.size(), (unsigned long)st);
+        char more[160];
+        std::snprintf(more, sizeof(more), Tr("，改用 NtGetNextThread，获取 %zu 条（状态 0x%08lx）"), r.size(), (unsigned long)st);
         *why = std::string(note) + more;
     }
     return r;
@@ -721,7 +722,7 @@ void ThreadProfileTick(bool loading)
     std::string top;
     for (std::size_t i = 0; i < rows.size() && i < 8; ++i) {
         char one[200];
-        std::snprintf(one, sizeof(one), "%s%s %llums", i ? "、" : "", WhereIs(rows[i].start).c_str(), (unsigned long long)rows[i].ms);
+        std::snprintf(one, sizeof(one), "%s%s %llums", i ? Tr("、") : "", WhereIs(rows[i].start).c_str(), (unsigned long long)rows[i].ms);
         top += one;
     }
     const std::uintptr_t q = P(pQuest);
@@ -763,7 +764,7 @@ void LogSiteDiag(const char* when)
     Log("触发点（%s）：命中 %lld 次，正常条件 %lld 次，备用条件 %lld 次，最近 rax %llx rbx %llx，正常条件%s；"
         "接任务点 %lld 次；场景 %d，柜台 %d", when, (long long)g_siteAx, (long long)g_siteExact, (long long)g_siteFallback,
         (unsigned long long)g_siteLastRax, (unsigned long long)g_siteLastRbx,
-        exactAt ? ("距上次 " + std::to_string((::GetTickCount64() - exactAt) / 1000) + " 秒").c_str() : "从未出现",
+        exactAt ? (Tr("距上次 ") + std::to_string((::GetTickCount64() - exactAt) / 1000) + Tr(" 秒")).c_str() : Tr("从未出现"),
         (long long)g_questSite, q ? (int)Rd<std::uint32_t>(q + 0x38) : -1, q ? (int)Rd<std::uint32_t>(q + 0x54) : -1);
 }
 
@@ -773,7 +774,7 @@ void SiteTick()
     const LONG64 fb = g_siteFallback;
     if (fb == seen) return;
     seen = fb;
-    LogSiteDiag("启用备用条件");
+    LogSiteDiag(Tr("启用备用条件"));
 }
 
 void MantleTick()
@@ -788,7 +789,7 @@ void MantleTick()
     Log("衣装：调用 %lld 次（新增 %lld，跳过 %lld），调用方 %s，对象 %llx，rsi %llx，%s；场景 %d，重开步骤 %d",
         (long long)calls, (long long)(calls - seenCalls), (long long)(skips - seenSkips), WhereIs(g_mantleCaller).c_str(),
         (unsigned long long)g_mantleObj, (unsigned long long)rsi,
-        !g_mantleFixOn ? "已执行（修复关）" : (rsi ? "已执行" : "已跳过"), q ? (int)Rd<std::uint32_t>(q + 0x38) : -1,
+        !g_mantleFixOn ? Tr("已执行（修复关）") : (rsi ? Tr("已执行") : Tr("已跳过")), q ? (int)Rd<std::uint32_t>(q + 0x38) : -1,
         (int)g.restart);
     seenCalls = calls;
     seenSkips = skips;
@@ -805,12 +806,13 @@ void LogQuestEntry()
     const int stage = q ? (int)Rd<std::uint32_t>(q + 0x291B0) : -1;
     const long long qid = (last && Readable(last + 0x2B94, 4)) ? (long long)Rd<std::uint32_t>(last + 0x2B94) : -1;
     int m[8] = {};
-    char meal[200] = "读取失败";
+    char meal[320];
+    std::snprintf(meal, sizeof(meal), "%s", Tr("读取失败"));
     if (ReadMeal(m))
-        std::snprintf(meal, sizeof(meal), "体力%d 耐力%d 攻击%d 防御%d 耐性%d 技能 %s/%s/%s", m[0], m[1], m[2], m[3], m[4],
+        std::snprintf(meal, sizeof(meal), Tr("体力%d 耐力%d 攻击%d 防御%d 耐性%d 技能 %s/%s/%s"), m[0], m[1], m[2], m[3], m[4],
                       gamedata::FoodSkillNameOf(m[5]), gamedata::FoodSkillNameOf(m[6]), gamedata::FoodSkillNameOf(m[7]));
     Log("进入场景：场景 %d，任务 %lld，地图 %d，装备套装 %d，道具套装 %d，猫饭 %s，衣装修复%s", scene, qid,
-        stage, g_lastEquipSet, g_lastItemSet, meal, g_mantleFixOn ? "开" : "关");
+        stage, g_lastEquipSet, g_lastItemSet, meal, g_mantleFixOn ? Tr("开") : Tr("关"));
 }
 
 void ApplyOptions(const Config& cfg)
@@ -1013,8 +1015,8 @@ void QueueSet(const LoadoutSet& s)
 {
     const int e = ResolveEquip(s.equip);
     const int it = ResolveItem(s.item);
-    if (!s.equip.empty() && !e) Chat("Better-IN-Q：装备套装「" + s.equip + "」找不到");
-    if (!s.item.empty() && !it) Chat("Better-IN-Q：道具套装「" + s.item + "」找不到");
+    if (!s.equip.empty() && !e) Say(Str::ChatNoEquip, s.equip);
+    if (!s.item.empty() && !it) Say(Str::ChatNoItem, s.item);
     if (e) g.equipLoadout = e;
     if (it) { g_pendingSetItem = it; g_pendingLink = s.linkRadial; g_hasPendingLink = true; }
     if (s.food) g.food = s.food;
@@ -1140,7 +1142,7 @@ void WatchMeal(bool loading)
     if (!std::equal(now, now + 8, g_mealRaw) && (ok || g_mealRawOk) && g_mealLogs < 300) {
         ++g_mealLogs;
         Log("猫饭：体力%d 耐力%d 攻击%d 防御%d 耐性%d 技能 %d,%d,%d（%s，重开步骤 %d）", now[0], now[1], now[2],
-            now[3], now[4], now[5], now[6], now[7], loading ? "读盘中" : "非读盘", (int)g.restart);
+            now[3], now[4], now[5], now[6], now[7], loading ? Tr("读盘中") : Tr("非读盘"), (int)g.restart);
     }
     std::copy(now, now + 8, g_mealRaw);
     g_mealRawOk = ok;
@@ -1151,20 +1153,20 @@ void WatchMeal(bool loading)
 // 面板里「原地换上」：不管选的什么任务，原地套用这一套的装备、道具、猫饭
 void ApplySetInPlace(const Config& cfg, const std::string& name)
 {
-    if (!g_ready) { Chat("Better-IN-Q：重开功能没装上，详情见 BetterINQ.log"); return; }
-    if (g.restart != 0) { Chat("Better-IN-Q：正在重开，稍后再换"); return; }
+    if (!g_ready) { Say(Str::NotReady); return; }
+    if (g.restart != 0) { Say(Str::ChatBusy); return; }
     const LoadoutSet* set = cfg.FindSet(name);
     if (!set) return;
     g_reqAt = ::GetTickCount64();
     QueueSet(*set);
     if (g.food > 0 && WriteFood(cfg, (int)g.food)) Log("猫饭：原地写入 %d 号", (int)g.food);
     g_foodGate.Arm();   // 换完接着进任务：那次读盘也按这套的猫饭来
-    Chat("Better-IN-Q：已原地套用「" + name + "」");
+    Say(Str::ChatApplied, name);
 }
 
 void RequestRestart(const Config& cfg, bool resetOnly)
 {
-    if (!g_ready) { Chat("Better-IN-Q：重开功能没装上，详情见 BetterINQ.log"); return; }
+    if (!g_ready) { Say(Str::NotReady); return; }
     if (g.restart != 0) return;
     g_traceUntil = ::GetTickCount64() + kTraceMs;
     g_restartAskedAt = ::GetTickCount64();
@@ -1180,16 +1182,16 @@ void RequestRestart(const Config& cfg, bool resetOnly)
     }
     ApplyOptions(cfg);   // 任务、猫饭先按当前设置定好（之前原地换上过别的全套的话，它的猫饭还留着）
     const LoadoutSet* set = cfg.activeSet.empty() ? nullptr : cfg.FindSet(cfg.activeSet);
-    if (!cfg.activeSet.empty() && !set) Chat("Better-IN-Q：配置里没有叫「" + cfg.activeSet + "」的全套");
+    if (!cfg.activeSet.empty() && !set) Say(Str::ChatNoSet, cfg.activeSet);
     if (set) QueueSet(*set);
     if (cfg.EffectiveQuest() == kQuestNone) {   // 任务选「无」：不重开
         // 不读盘，猫饭只能原地写（重开的话在进任务的读盘里写；重开不成就不动玩家自己吃的饭）
         const bool food = g.food > 0 && WriteFood(cfg, (int)g.food);
         if (food) Log("猫饭：原地写入 %d 号", (int)g.food);
-        std::string what = set ? "「" + set->name + "」" : (food ? cfg.FoodName((int)g.food) : "");
         g_foodGate.Arm();   // 原地换装后接着进任务：那次读盘也按插件的猫饭来
-        Chat(what.empty() ? "Better-IN-Q：未选择任务、套装以及猫饭"
-                          : "Better-IN-Q：已原地套用" + what);
+        if (set) Say(Str::ChatApplied, set->name);
+        else if (food) Say(Str::ChatAppliedFood, cfg.FoodName((int)g.food));
+        else Say(Str::ChatNothing);
         return;
     }
     if (g.food == kFoodCurrent && !g_meal.has) Log("猫饭：当前猫饭未记录，跳过写入");
@@ -1240,7 +1242,7 @@ void EarTick(bool loading)
     static int s_known = -1;
     if (s_known < 0) {
         s_known = earfix::Known() ? 1 : 0;
-        Log(s_known ? "音效：近身听声修复开启" : "音效：近身听声开关的代码不匹配，修复未启用");
+        Log(s_known ? Tr("音效：近身听声修复开启") : Tr("音效：近身听声开关的代码不匹配，修复未启用"));
     }
     if (!s_known) return;
     const int r = s_ear.Step(loading, ::GetTickCount64());
@@ -1275,20 +1277,20 @@ void Tick(const Config& cfg)
     const std::uint32_t m = (std::uint32_t)::InterlockedExchange(reinterpret_cast<volatile LONG*>(&g.message), 0);
     if (m) {
         if (m & kMsgDone) g_foodGate.Disarm();
-        if (m & kMsgEquip) Chat("Better-IN-Q：这个装备套装是空的或无效");
+        if (m & kMsgEquip) Say(Str::ChatBadEquip);
         if (m & kMsgQuest) {
-            Chat("Better-IN-Q：接任务失败（没选过任务？）");
+            Say(Str::ChatNoQuest);
             // 接不上任务就没有那次读盘：套装照样换了，猫饭也原地换上
             if (g.food > 0 && WriteFood(cfg, (int)g.food)) Log("猫饭：接任务失败，原地写入 %d 号", (int)g.food);
         }
         if (m & (kMsgQuest | kMsgCant | kMsgNoQuest)) g_foodGate.Disarm();   // 重开没成：之后的读盘不归插件管
         if (m & kMsgCant) {
-            Chat("Better-IN-Q：现在不能重开");
+            Say(Str::ChatCant);
             g_pendingSetItem = 0;   // 道具是为这次重开排的：重开不了就别套
             g_hasPendingLink = false;
         }
-        if (m & kMsgWindow) Chat("Better-IN-Q：请先关闭所有窗口");
-        if (m & kMsgNoQuest) Chat("Better-IN-Q：目前不在任务中，无法重置回据点");
+        if (m & kMsgWindow) Say(Str::ChatWindow);
+        if (m & kMsgNoQuest) Say(Str::ChatNotInQuest);
     }
 
     // 道具套装（通过 UI 命令让游戏自己套用）
@@ -1323,17 +1325,17 @@ void Tick(const Config& cfg)
             Log("道具套装：已套用第 %d 号（联动快捷栏 %d，原值 %d）", n, g_savedRadial == -1 ? -1 : (g_pendingLink ? 1 : 2),
                 g_savedRadial);
         } else {
-            Chat("Better-IN-Q：道具套装 " + std::to_string(n) + " 是空的");
+            Say(Str::ChatItemEmpty, n);
         }
     }
 
     // 猫饭：读盘期间一直写成预设（进任务时游戏按它给饭的效果）
     const bool loading = pload && Rd<std::uint32_t>(pload + 0x1D04) != 0;
     if (g_wasLoading && !loading) {
-        LogUsage("读盘完");
+        LogUsage(Tr("读盘完"));
         LogQuestEntry();
         static bool s_siteLogged = false;
-        if (!s_siteLogged) { s_siteLogged = true; LogSiteDiag("首次读盘"); }
+        if (!s_siteLogged) { s_siteLogged = true; LogSiteDiag(Tr("首次读盘")); }
         g_loadDoneAt = ::GetTickCount64();
         ThreadProfileStart();
     }
@@ -1376,13 +1378,13 @@ void Tick(const Config& cfg)
             s_since = now;
         } else if (now - s_since > kStuckMs) {
             Log("重开：步骤 %d 超时（%llu 秒），已复位", r, (unsigned long long)((now - s_since) / 1000));
-            LogSiteDiag("重开卡住");
+            LogSiteDiag(Tr("重开卡住"));
             g.restart = 0;
             g.resetOnly = 0;
             g_foodGate.Disarm();
             g_pendingSetItem = 0;
             g_hasPendingLink = false;
-            Chat("Better-IN-Q：重置失败，请重试");
+            Say(Str::ChatResetFail);
             s_last = 0;
             s_since = now;
         }

@@ -51,7 +51,7 @@ void Log(const char* fmt, ...)
     char body[1024];
     va_list ap;
     va_start(ap, fmt);
-    std::vsnprintf(body, sizeof(body), fmt, ap);
+    std::vsnprintf(body, sizeof(body), Tr(fmt), ap);
     va_end(ap);
     SYSTEMTIME st;
     ::GetLocalTime(&st);
@@ -73,8 +73,8 @@ void Chat(const std::string& utf8)
     Log("聊天框：%s", utf8.c_str());
     std::lock_guard<std::mutex> lk(g_chatMx);
     if (g_chat.size() < 16) g_chat.push_back(utf8);
-    static const std::string kPrefix = "Better-IN-Q：";   // 面板里不用再写一遍是谁说的
-    g_last = utf8.compare(0, kPrefix.size(), kPrefix) == 0 ? utf8.substr(kPrefix.size()) : utf8;
+    const std::string prefix = T(Str::ChatPrefix);   // 面板里不用再写一遍是谁说的
+    g_last = utf8.compare(0, prefix.size(), prefix) == 0 ? utf8.substr(prefix.size()) : utf8;
     g_lastAt = ::GetTickCount64();
 }
 

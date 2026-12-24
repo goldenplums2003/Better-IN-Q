@@ -592,18 +592,18 @@ bool InstallLib(std::string& why)
         {62, 0x1426D5170, reinterpret_cast<void*>(HkSuspend), reinterpret_cast<void**>(&g_o.suspend)},
         {63, 0x1426D5300, reinterpret_cast<void*>(HkWake), reinterpret_cast<void**>(&g_o.wake)},
     };
-    if (!game::Readable(kLibVt, kSlotN * 8)) { why = "sWwiseLib 虚表读不了"; return false; }
+    if (!game::Readable(kLibVt, kSlotN * 8)) { why = Tr("sWwiseLib 虚表读不了"); return false; }
     // 先全部核对：PostEvent 那一格不对就说明版本不对或被别的模组换过，整个不装
     if (Rd<std::uintptr_t>(kLibVt + 42 * 8) != 0x1426D4C50) {
-        char b[96];
-        std::snprintf(b, sizeof(b), "sWwiseLib 虚表和预期不符（PostEvent 格是 %llx）",
+        char b[160];
+        std::snprintf(b, sizeof(b), Tr("sWwiseLib 虚表和预期不符（PostEvent 格是 %llx）"),
                       (unsigned long long)Rd<std::uintptr_t>(kLibVt + 42 * 8));
         why = b;
         return false;
     }
     // 计数桩：push rax / mov rax,&计数 / lock inc [rax] / pop rax / jmp [rip+0] 目标。每个 32 字节
     std::uint8_t* mem = static_cast<std::uint8_t*>(::VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-    if (!mem) { why = "计数桩内存申请失败"; return false; }
+    if (!mem) { why = Tr("计数桩内存申请失败"); return false; }
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> swaps;
     std::string skipped;
     int n = 0;
@@ -645,16 +645,16 @@ bool InstallLib(std::string& why)
         g_o.akLoadBank = reinterpret_cast<int (*)(const void*, std::uint32_t, std::uint32_t*)>(kAkLoadBank);
     if (g_o.unloadBank && SameBytes(0x1426D52B0, kUnloadBankWrap, sizeof(kUnloadBankWrap)))
         g_o.akUnloadBank = reinterpret_cast<int (*)(std::uint32_t, const void*, void*)>(kAkUnloadBank);
-    if (!SwapPtrs(swaps)) { why = "改虚表失败"; return false; }
-    Log("音效诊断：sWwiseLib 挂了 %d 个接口%s%s，读卸音效库%s", n, skipped.empty() ? "" : "，这几格和预期不符只计数：",
-        skipped.c_str(), g_o.akLoadBank && g_o.akUnloadBank ? "直接调 Wwise" : "走游戏的包装（拿不到错误码）");
+    if (!SwapPtrs(swaps)) { why = Tr("改虚表失败"); return false; }
+    Log("音效诊断：sWwiseLib 挂了 %d 个接口%s%s，读卸音效库%s", n, skipped.empty() ? "" : Tr("，这几格和预期不符只计数："),
+        skipped.c_str(), g_o.akLoadBank && g_o.akUnloadBank ? Tr("直接调 Wwise") : Tr("走游戏的包装（拿不到错误码）"));
     return true;
 }
 
 bool InstallBank(std::string& why)
 {
     if (Rd<std::uintptr_t>(kBankVt + 0x50) != 0x1426532A0 || Rd<std::uintptr_t>(kBankVt + 0x70) != 0x142653200) {
-        why = "rWwiseBank 虚表和预期不符";
+        why = Tr("rWwiseBank 虚表和预期不符");
         return false;
     }
     g_o.resLoad = reinterpret_cast<bool (*)(void*, void*)>(0x1426532A0);
@@ -1484,7 +1484,7 @@ bool Install(const std::wstring& dir, const char* version, std::string& info)
         ::GetLocalTime(&st);
         wchar_t name[64];
         std::swprintf(name, 64, L"%04u%02u%02u_%02u%02u%02u.log", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-        if (!OpenFile(sub + name, version)) { info = "记录文件打不开"; return false; }
+        if (!OpenFile(sub + name, version)) { info = Tr("记录文件打不开"); return false; }
         Log("音效诊断：记录写到 audiodiag\\%s", ToUtf8(name).c_str());
         akmeter::Init(NowMs, OutLine);
         // 这台机器的情况：读目录、问音频接口要一会儿，另开线程。后来才加载的模块，按标记键时补写
@@ -1502,12 +1502,12 @@ bool Install(const std::wstring& dir, const char* version, std::string& info)
     info.clear();
     if (!g_vtDone) {
         g_vtDone = InstallLib(why);
-        if (!g_vtDone) info += "Wwise 接口：" + why + "；";
+        if (!g_vtDone) info += Tr("Wwise 接口：") + why + Tr("；");
     }
     if (!g_bankDone) {
         why.clear();
         g_bankDone = InstallBank(why);
-        if (!g_bankDone) info += "音效库资源：" + (why.empty() ? std::string("改虚表失败") : why) + "；";
+        if (!g_bankDone) info += Tr("音效库资源：") + (why.empty() ? std::string(Tr("改虚表失败")) : why) + Tr("；");
     }
     // 别的插件可能已经挂过这几处（遇到过入队那里被改掉）：串在它前面；实在挂不上，试几次就不等了，少一样照样记
     static int tries = 0;
@@ -1522,8 +1522,8 @@ bool Install(const std::wstring& dir, const char* version, std::string& info)
         if (*s.done) continue;
         const int r = hook::InstallCtxHookChain(s.at, s.len, s.h, s.want, s.n, why);
         *s.done = r != 0;
-        if (r == 0) info += std::string(s.name) + "：" + why + "；";
-        if (r == 2) note += std::string(s.name) + "：" + why + "；";
+        if (r == 0) info += std::string(Tr(s.name)) + Tr("：") + why + Tr("；");
+        if (r == 2) note += std::string(Tr(s.name)) + Tr("：") + why + Tr("；");
     }
     static bool meter = false, meterSettled = false;
     static std::string meterInfo;
@@ -1532,14 +1532,14 @@ bool Install(const std::wstring& dir, const char* version, std::string& info)
         meter = akmeter::Install(meterInfo, retry);
         meterSettled = !retry;
     }
-    if (!meter) info += "电平计：" + meterInfo + "；";
+    if (!meter) info += Tr("电平计：") + meterInfo + Tr("；");
     const bool all = g_vtDone && g_bankDone && g_pushDone && g_execDone && g_endDone && meter;
     static std::string last;
-    const std::string line = "Wwise接口 " + std::to_string(g_vtDone) + "\t音效库 " + std::to_string(g_bankDone) + "\t入队 " +
+    const std::string line = std::string("Wwise接口 ") + std::to_string(g_vtDone) + "\t音效库 " + std::to_string(g_bankDone) + "\t入队 " +
                              std::to_string(g_pushDone) + "\t执行 " + std::to_string(g_execDone) + "\tLoadBank错误码 " +
                              std::to_string(g_o.akLoadBank != nullptr) + "\t播放结束 " + std::to_string(g_endDone) + "\t空间参数 " +
                              std::to_string(g_o.setPos && g_o.setListener && g_o.rtpcObj && g_o.obsOcc) + "\t电平计 " + std::to_string(meter) +
-                             "\t" + (note + info).c_str() + (meter && meterInfo != "已开启" ? "电平计：" + meterInfo : std::string());
+                             "\t" + (note + info).c_str() + (meter && meterInfo != Tr("已开启") ? "电平计：" + meterInfo : std::string());
     if (line != last) {   // 重试时没变化就不重复写
         last = line;
         Out("%u\t#\t挂钩\t%s\n", NowMs(), line.c_str());
@@ -1547,7 +1547,7 @@ bool Install(const std::wstring& dir, const char* version, std::string& info)
     }
     // 试过五次（十秒）还装不全就这样开始记；Wwise 一直没初始化时最多等一分半
     g_installed = all || (tries >= 5 && g_vtDone && meterSettled) || tries >= 45;
-    if (g_installed) info = all ? "已开启" : "已开启，少了：" + info;
+    if (g_installed) info = all ? Tr("已开启") : Tr("已开启，少了：") + info;
     return g_installed;
 }
 

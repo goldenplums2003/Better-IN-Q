@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "lang.h"
+
 // 猫饭：HP、耐力、攻击、防御、属性耐性、技能×3（CT 里 fooditem 的 8 个数）
 //   HP 0~5（+0 ~ +50）  耐力 0~2（+0/+25/+50）  攻击/防御/属性耐性 0~3（无/小/中/大）
 //   技能 -1 = 无，0~56 见 food skill 表
@@ -43,6 +45,7 @@ struct Config {
     bool audioDiag = false;     // 音效诊断：把游戏和 Wwise 之间的声音调用全记下来（排查用，见 audiodiag.h）
     bool foodEveryQuest = false;  // 自己正常接任务出发时也换成插件的猫饭（关着 = 只有插件重开才换）
     int panelOpacity = 80;      // 面板不透明度 %，越小越透
+    std::string language = "zh";  // 界面语言 zh / en / ja（见 lang.h）。老配置里没有这一项 = 中文
     int debug = 0;
 
     // [Hotkeys]  多个组合用 | 隔开，例如  LB+RB+LT+RT | Ctrl+R
@@ -75,14 +78,16 @@ struct Config {
     }
     // 猫饭在面板里显示的名字
     std::string FoodName(int id) const {
-        if (id == kFoodCurrent) return "当前猫饭";
+        if (id == kFoodCurrent) return T(Str::FoodCurrent);
         auto it = foods.find(id);
-        return (it != foods.end() && !it->second.name.empty()) ? it->second.name : "猫饭 " + std::to_string(id);
+        return (it != foods.end() && !it->second.name.empty()) ? it->second.name : TF(Str::FoodN, id);
     }
 };
 
 // 读 ini（UTF-8，可带 BOM）。文件不在就写一份默认的。
 bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err);
+// 第一次运行、或者配置读不了时用的界面语言：跟 Windows 的显示语言走（中文、日文之外的都用英文）
+Lang SystemLang();
 bool SaveDefaultConfig(const std::wstring& path);
 // 面板里改了设置后整份重写（注释是模板里的，手写的注释不会保留）。先写临时文件再替换，
 // 写到一半崩了也不会留下半个文件。

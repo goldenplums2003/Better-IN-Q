@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "config.h"
+#include "updater.h"
 
 namespace ui {
 
@@ -32,6 +33,8 @@ struct Model {
     std::string reqApplySet;              // 原地换上这一套（套装名）
     bool reqSave = false;                 // 配置改了，存盘并生效
     bool reqClose = false;                // 关面板
+    bool reqUpdate = false;               // 更新到最新版
+    updater::Status update;               // 更新进行到哪了
 
     // 设置快捷键：主循环每轮填现在按着的键，面板录完写回配置
     unsigned padHeld = 0;                 // 手柄（XINPUT_GAMEPAD_* 位 + kPadLT/kPadRT，见 input.h）

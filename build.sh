@@ -29,10 +29,10 @@ if [ "$WHAT" = "dll" ] || [ "$WHAT" = "all" ]; then
     imgui_objs
     g++ -shared $COMMON -s -I$IM -o out/BetterINQ.dll \
         src/main.cpp src/inq.cpp src/hook.cpp src/config.cpp src/input.cpp src/log.cpp \
-        src/ui.cpp src/gamedata.cpp src/overlay.cpp src/padfilter.cpp src/cursorfilter.cpp src/kbmfilter.cpp src/filelog.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp \
+        src/ui.cpp src/gamedata.cpp src/overlay.cpp src/padfilter.cpp src/cursorfilter.cpp src/kbmfilter.cpp src/filelog.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp src/updater.cpp \
         out/obj/imgui.o out/obj/imgui_draw.o out/obj/imgui_tables.o out/obj/imgui_widgets.o \
         out/obj/imgui_impl_dx11.o out/obj/imgui_impl_dx12.o out/obj/imgui_impl_win32.o \
-        -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid
+        -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid -lwinhttp -lbcrypt
     ls -l out/BetterINQ.dll
 fi
 
@@ -44,10 +44,10 @@ if [ "$WHAT" = "testdll" ] || [ "$WHAT" = "audiotest" ]; then
     mkdir -p $TDIR
     g++ -shared $COMMON $TDEF -s -I$IM -o $TDIR/BetterINQ.dll \
         src/main.cpp src/inq.cpp src/hook.cpp src/config.cpp src/input.cpp src/log.cpp \
-        src/ui.cpp src/gamedata.cpp src/overlay.cpp src/padfilter.cpp src/cursorfilter.cpp src/kbmfilter.cpp src/filelog.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp \
+        src/ui.cpp src/gamedata.cpp src/overlay.cpp src/padfilter.cpp src/cursorfilter.cpp src/kbmfilter.cpp src/filelog.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp src/updater.cpp \
         out/obj/imgui.o out/obj/imgui_draw.o out/obj/imgui_tables.o out/obj/imgui_widgets.o \
         out/obj/imgui_impl_dx11.o out/obj/imgui_impl_dx12.o out/obj/imgui_impl_win32.o \
-        -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid
+        -ld3d11 -ld3dcompiler -ldxgi -ldwmapi -limm32 -lgdi32 -lole32 -luuid -ldxguid -lwinhttp -lbcrypt
     ls -l $TDIR/BetterINQ.dll
 fi
 
@@ -57,10 +57,12 @@ if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then
     mkdir -p out/peer && cp out/chain_peer.dll out/peer/JureiSojutsu.dll   # 冒充咒灵操术：测按插件名找
     g++ $COMMON -o out/hook_test.exe tests/hook_test.cpp src/hook.cpp
     g++ $COMMON -o out/config_test.exe tests/config_test.cpp src/config.cpp src/input.cpp
+    g++ $COMMON -Isrc -o out/lang_test.exe tests/lang_test.cpp src/config.cpp src/input.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/cursor_test.exe tests/cursor_test.cpp src/cursorfilter.cpp src/hook.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/kbm_test.exe tests/kbm_test.cpp src/kbmfilter.cpp src/hook.cpp src/log.cpp -ldxguid
     g++ $COMMON -Isrc -o out/filelog_test.exe tests/filelog_test.cpp src/filelog.cpp src/hook.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/earfix_test.exe tests/earfix_test.cpp
+    g++ $COMMON -Isrc -o out/updater_test.exe tests/updater_test.cpp src/updater.cpp src/log.cpp -lwinhttp -lbcrypt
     g++ $COMMON -Isrc -o out/akmeter_test.exe tests/akmeter_test.cpp src/akmeter.cpp src/hook.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/audiodiag_test.exe tests/audiodiag_test.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp src/hook.cpp src/log.cpp -lole32
     imgui_objs
@@ -80,12 +82,14 @@ if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then
     ./out/hook_test.exe
     ./out/hook_test.exe --far
     ./out/config_test.exe
+    ./out/lang_test.exe
     ./out/cursor_test.exe
     ./out/kbm_test.exe
     ./out/filelog_test.exe
     ./out/audiodiag_test.exe
     ./out/akmeter_test.exe
     ./out/earfix_test.exe
+    ./out/updater_test.exe
     ./out/overlay_test.exe "$(cygpath -w "$PWD/out")"
     ./out/overlay_dx12_test.exe "$(cygpath -w "$PWD/out")"
     ./out/ui_nav_test.exe

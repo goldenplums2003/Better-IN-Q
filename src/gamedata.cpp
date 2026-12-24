@@ -10,6 +10,18 @@ namespace {
 #include "quests.inc"
 #include "foodskills.inc"
 
+// 去掉空格和撇号（拼音的隔音符、英文的所有格），字母转小写
+std::string Squeeze(const char* s)
+{
+    std::string out;
+    for (; *s; ++s) {
+        const unsigned char ch = (unsigned char)*s;
+        if (ch == ' ' || ch == '\'') continue;
+        out += ch < 0x80 ? (char)std::tolower(ch) : (char)ch;
+    }
+    return out;
+}
+
 // 一个任务名的拼音：每个字一组读音
 using Syllables = std::vector<std::vector<std::string>>;
 
@@ -78,18 +90,18 @@ const QuestInfo* FindQuest(int id)
 
 bool QuestMatches(const QuestInfo& q, const std::string& needle)
 {
-    // 去掉空格和隔音符，字母转小写
-    std::string n;
+    const std::string n = Squeeze(needle.c_str());
     bool ascii = true, digits = true;
-    for (unsigned char ch : needle) {
-        if (ch == ' ' || ch == '\'') continue;
+    for (unsigned char ch : n) {
         if (ch >= 0x80) ascii = false;
         if (!std::isdigit(ch)) digits = false;
-        n += (char)std::tolower(ch);
     }
     if (n.empty()) return true;
     if (digits) return std::to_string(q.id).compare(0, n.size(), n) == 0;
-    if (!ascii) return std::strstr(q.zh, n.c_str()) != nullptr;
+    auto has = [&](const char* name) { return Squeeze(name).find(n) != std::string::npos; };
+    const Lang lang = CurLang();
+    if (!ascii) return (lang != Lang::Ja && has(q.zh)) || (lang != Lang::Zh && has(q.ja));
+    if (lang != Lang::Zh) return has(q.en);
     // 拼音按任务顺序缓存（只解析一次）
     static std::vector<Syllables> cache;
     if (cache.empty())
@@ -105,7 +117,7 @@ const FoodSkillName* FoodSkills(int& count)
 
 const char* FoodSkillNameOf(int id)
 {
-    for (const auto& f : kFoodSkills) if (f.id == id) return f.zh;
+    for (const auto& f : kFoodSkills) if (f.id == id) return SkillName(f);
     return "?";
 }
 

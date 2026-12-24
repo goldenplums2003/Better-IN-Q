@@ -20,6 +20,7 @@
 #include "overlay.h"
 #include "padfilter.h"
 #include "ui.h"
+#include "updater.h"
 
 namespace {
 
@@ -30,13 +31,13 @@ volatile LONG g_stop = 0;
 #if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
 #if defined(BINQ_AUDIOTEST)   // sh build.sh audiotest：发给能复现音效丢失的人用，音效诊断一直开着，不用改配置
-const char* const kVersion = "1.0.1 音效诊断测试版";
+const char* const kVersion = "1.1.0 音效诊断测试版";
 #else
-const char* const kVersion = "1.0.1 测试版";
+const char* const kVersion = "1.1.0 测试版";
 #endif
 const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "1.0.1";
+const char* const kVersion = "1.1.0";
 #endif
 
 #if defined(BINQ_AUDIOTEST)
@@ -51,19 +52,24 @@ Config g_cfg;
 ui::Model g_model;
 bool g_refreshNames = false;
 
-std::wstring ModuleDir()
+std::wstring ModulePath()
 {
     wchar_t buf[MAX_PATH] = {};
     ::GetModuleFileNameW(g_module, buf, MAX_PATH);
-    std::wstring s(buf);
+    return buf;
+}
+
+std::wstring ModuleDir()
+{
+    const std::wstring s = ModulePath();
     const std::size_t p = s.find_last_of(L"\\/");
     return p == std::wstring::npos ? std::wstring() : s.substr(0, p + 1);
 }
 
 void LogHotkey(const char* what, const std::string& spec, const Hotkey& hk)
 {
-    Log("快捷键 %s：%s（%zu 组）%s%s", what, spec.empty() ? "未设置" : spec.c_str(), hk.alts.size(),
-        hk.bad.empty() ? "" : "，无法识别：", hk.bad.c_str());
+    Log("快捷键 %s：%s（%zu 组）%s%s", what, spec.empty() ? Tr("未设置") : spec.c_str(), hk.alts.size(),
+        hk.bad.empty() ? "" : Tr("，无法识别："), hk.bad.c_str());
 }
 
 // 组合键都按着、但多按了 Ctrl / Shift / Alt 没触发：记一行，玩家说「按了没反应」时好查
@@ -158,7 +164,7 @@ bool InstallAudioDiag(std::string& info)
     if (ok) {
         std::lock_guard<std::mutex> lk(g_mx);
         const Config& c = g_cfg;
-        Chat("Better-IN-Q：音效诊断已开启，听到异常时按 " + c.hkAudioMark + " 标记");
+        Say(Str::ChatDiagOn, c.hkAudioMark);
         char b[256];
         std::snprintf(b, sizeof(b), "配置：回据点再接 %d，只接任务 %d，翼龙 %d，缩短黑屏 %d，快速重置 %d，衣装修复 %d，猫饭 %d，全套 %d", c.reset,
                       c.acceptOnly, c.wyvern, c.quickBlackout, c.quickReset, c.mantleFix, c.food != 0, !c.activeSet.empty());
@@ -195,20 +201,32 @@ DWORD WINAPI Worker(LPVOID)
     const std::wstring dir = ModuleDir() + L"BetterINQ\\";
     const std::wstring cfgPath = dir + L"BetterINQ.ini";
     ::CreateDirectoryW(dir.c_str(), nullptr);
+    // 先认出界面语言，日志从第一行起就用它写
+    std::string cfgErr;
+    bool cfgOk;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        SetLang(SystemLang());
+        cfgOk = LoadConfig(cfgPath, g_cfg, cfgErr);
+        if (!cfgOk) g_cfg.language = LangCode(SystemLang());   // 读不到玩家选的语言：跟系统走
+        SetLang(LangFromCode(g_cfg.language));
+    }
     LogInit(dir + L"BetterINQ.log");
     Log("Better-IN-Q %s 启动", kVersion);
+    updater::CleanUp(dir);
+    const std::wstring dllPath = ModulePath();   // 更新时旧文件会改名，路径先记下来
 
     Hotkeys hk;
     // 配置文件在但读不了：这一局不存盘，不然一改设置就拿默认值把玩家的套装、猫饭全盖掉
     bool saveBlocked = false;
     {
         std::lock_guard<std::mutex> lk(g_mx);
-        std::string err;
-        if (!LoadConfig(cfgPath, g_cfg, err)) {
-            Log("配置：%s", err.c_str());
+        if (!cfgOk) {
+            Log("配置：%s", cfgErr.c_str());
             saveBlocked = ::GetFileAttributesW(cfgPath.c_str()) != INVALID_FILE_ATTRIBUTES;
-            if (saveBlocked) Chat("Better-IN-Q：配置文件读不了，本次设置不会保存");
+            if (saveBlocked) Say(Str::ChatNoConfig);
         }
+        Log("配置：界面语言 %s", g_cfg.language.c_str());
         Log("配置：QuestID=%d Reset=%d AcceptOnly=%d Wyvern=%d ActiveSet=%s Food=%d，全套 %zu 个，猫饭 %zu 个",
             g_cfg.questId, g_cfg.reset, g_cfg.acceptOnly, g_cfg.wyvern, g_cfg.activeSet.c_str(), g_cfg.food,
             g_cfg.sets.size(), g_cfg.foods.size());
@@ -237,17 +255,17 @@ DWORD WINAPI Worker(LPVOID)
     const bool panelOk = overlay::Install(cb, err);
     if (!panelOk) Log("面板：%s", err.c_str());
 
-    if (ok) Chat(std::string("Better-IN-Q ") + kVersion + " 已就绪");
+    if (ok) Chat(TF(Str::ChatReady, kVersion));
 #ifdef BINQ_ANY_TEST
-    if (ok) Chat(kTestNote);
+    if (ok) Chat(Tr(kTestNote));
 #endif
-    else Chat("Better-IN-Q：重开功能没装上，详情见 BetterINQ.log");
+    else Say(Str::NotReady);
 
-    Filter filters[] = {{"手柄", padfilter::Install, padfilter::Installed},
-                        {"光标", cursorfilter::Install, cursorfilter::Installed},
-                        {"键鼠", kbmfilter::Install, kbmfilter::Installed},
-                        {"文件", filelog::Install, AlwaysInstalled},
-                        {"音效诊断", InstallAudioDiag, AlwaysInstalled}};
+    Filter filters[] = {{Tr("手柄"), padfilter::Install, padfilter::Installed},
+                        {Tr("光标"), cursorfilter::Install, cursorfilter::Installed},
+                        {Tr("键鼠"), kbmfilter::Install, kbmfilter::Installed},
+                        {Tr("文件"), filelog::Install, AlwaysInstalled},
+                        {Tr("音效诊断"), InstallAudioDiag, AlwaysInstalled}};
     const bool fileLog = g_cfg.logFileLoads;   // 记音效文件（排查用，看配置）
     if (fileLog) {
         filters[3].installed = filelog::Installed;
@@ -285,22 +303,22 @@ DWORD WINAPI Worker(LPVOID)
             if (!overlay::Failed() && panelOk) SetPanel(want);
             // 要开却没开成（这一次拿不到交换链虚表，或者整局都不行）：说一声，别让人以为没按到
             if (want && !overlay::IsOpen())
-                Chat(overlay::Preparing() ? "Better-IN-Q：面板还在准备，稍后再试" : "Better-IN-Q：面板打不开，详见 BetterINQ.log");
+                Say(overlay::Preparing() ? Str::ChatPanelWait : Str::ChatPanelFail);
         }
         // 面板刚打开就发现画不出来：别一直挡着手柄和鼠标
         if (overlay::Watchdog() && g_blocked) {   // 开了好几秒还画不出来：先关掉，别一直挡着输入
             SetPanel(false);
-            Chat("Better-IN-Q：面板没画出来，已关闭，可以再试一次");
+            Say(Str::ChatPanelBlank);
         }
         if (g_blocked && overlay::Failed()) {
             SetPanel(false);
-            Chat("Better-IN-Q：面板打不开，详见 BetterINQ.log");
+            Say(Str::ChatPanelFail);
         }
         const bool open = overlay::IsOpen();
         if (audioDiag && in.Fired(hk.mark) && !capturing) {   // 听到音效不对：记下这一刻
             const int n = audiodiag::Mark();
             Log("音效诊断：标记 %d", n);
-            if (n) Chat("Better-IN-Q：已标记（第 " + std::to_string(n) + " 次）");
+            if (n) Say(Str::ChatDiagMark, n);
         }
         const bool restartKey = in.Fired(hk.restart);       // 面板开着时不响应，免得在面板里误触
         const bool resetKey = in.Fired(hk.resetOnly);
@@ -340,6 +358,10 @@ DWORD WINAPI Worker(LPVOID)
                 padfilter::Trace(30000);
                 inq::RequestRestart(g_cfg);
             }
+            if (m.reqUpdate) {
+                m.reqUpdate = false;
+                updater::Start(dllPath, dir, kVersion);
+            }
             if (!m.reqApplySet.empty()) {
                 Log("面板：原地换上");
                 inq::ApplySetInPlace(g_cfg, m.reqApplySet);
@@ -359,6 +381,12 @@ DWORD WINAPI Worker(LPVOID)
             if (now - lastTick >= 100) {
                 lastTick = now;
                 inq::Tick(g_cfg);
+                const updater::Status up = updater::Get();
+                if (!open && up.state != m.update.state) {   // 面板已经关了：结果在聊天框里说
+                    if (up.state == updater::State::Done) Say(Str::UpDone, up.version);
+                    if (up.state == updater::State::Failed) Chat(T(Str::ChatPrefix) + updater::FailText(up));
+                }
+                m.update = up;
                 m.status = LastChat(6000);
             }
         }

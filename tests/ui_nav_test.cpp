@@ -8,6 +8,7 @@
 #include "../src/config.h"
 #include "../src/gamedata.h"
 #include "../src/input.h"
+#include "../src/log.h"
 #include "../src/ui.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -673,6 +674,72 @@ int main()
         CHECK(cfg.hkResetOnly == "LB+RB+View" && !m.capturing, "录「只重置回据点」：%s", cfg.hkResetOnly.c_str());
         cfg.hkResetOnly = before;
         m.reqSave = false;
+    }
+
+    // 界面语言
+    {
+        const QuestInfo* q = gamedata::FindQuest(66845);   // 传说中的黑龙 / Fade to Black / 伝説の黒龍
+        const std::string en = q->en, ja = q->ja;
+        SetLang(Lang::En);
+        std::string upper = en;
+        for (char& ch : upper) ch = (char)std::toupper((unsigned char)ch);
+        CHECK(gamedata::QuestMatches(*q, en) && gamedata::QuestMatches(*q, upper) && gamedata::QuestMatches(*q, en.substr(2, 5)),
+              "英文界面：用英文名搜，不分大小写（%s）", en.c_str());
+        CHECK(!gamedata::QuestMatches(*q, "heilong") && gamedata::QuestMatches(*q, "黑龙") && gamedata::QuestMatches(*q, "668"),
+              "英文界面：不认拼音，中文名和 ID 照样能搜");
+        SetLang(Lang::Ja);
+        CHECK(gamedata::QuestMatches(*q, ja) && !gamedata::QuestMatches(*q, "黑龙") && gamedata::QuestMatches(*q, "668"),
+              "日文界面：用日文名和 ID 搜（%s）", ja.c_str());
+        CHECK(std::string(gamedata::FoodSkillNameOf(32)) == "ネコのド根性", "技能名跟着变（%s）", gamedata::FoodSkillNameOf(32));
+
+        // 面板底部显示最近一条提示：三种语言都去掉前面的插件名
+        for (Lang l : {Lang::En, Lang::Ja, Lang::Zh}) {
+            SetLang(l);
+            Say(Str::ChatApplied, "米拉");
+            CHECK(LastChat(60000) == TF(Str::ChatApplied, "米拉"), "%s：面板底部的提示（%s）", LangCode(l), LastChat(60000).c_str());
+        }
+
+        // 三种语言来回切，每一页都画几帧；切语言不能丢焦点、不能换页
+        for (Lang l : {Lang::En, Lang::Ja, Lang::Zh, Lang::Ja, Lang::Zh}) {
+            SetLang(l);
+            for (int pg : {0, 1, 2, 4, 6}) {
+                ui::DebugGo(pg, 0);
+                for (int i = 0; i < 4; ++i) Frame();
+                if (ui::DebugPage() != pg || !ImGui::GetIO().Fonts->Fonts.Size) { CHECK(false, "%s：第 %d 页", LangCode(l), pg); }
+            }
+            CHECK(ImGui::GetIO().Fonts->Fonts.Size <= 5, "%s：各页都画得出来，字体没有重复加载（%d 个）", LangCode(l), ImGui::GetIO().Fonts->Fonts.Size);
+        }
+        // 设置页里用手柄切：直到语言变掉为止往下、往右按
+        ui::DebugGo(6, 0);
+        for (int i = 0; i < 4; ++i) Frame();
+        for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
+        const std::string before = cfg.language;
+        m.reqSave = false;
+        for (ImGuiKey k : {ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceDown}) Press(k);
+        CHECK(cfg.language != before && m.reqSave && cfg.language == LangCode(CurLang()) && ui::DebugPage() == 6,
+              "设置页用手柄切语言：马上生效并存盘，还在设置页（%s → %s）", before.c_str(), cfg.language.c_str());
+        SetLang(Lang::Zh);
+        cfg.language = "zh";
+        m.reqSave = false;
+    }
+
+    // 设置最下面的「更新到最新版」
+    {
+        using updater::State;
+        auto pressUpdate = [&](State st) {
+            m.update.state = st;
+            m.reqUpdate = false;
+            ui::DebugGo(6, 0);
+            for (int i = 0; i < 4; ++i) Frame();
+            for (int i = 0; i < 20; ++i) Press(ImGuiKey_GamepadDpadDown);   // 一路按到底，最后一个就是它
+            Press(ImGuiKey_GamepadFaceDown);
+            return m.reqUpdate;
+        };
+        CHECK(pressUpdate(State::Idle) && ui::DebugPage() == 6, "手柄按到底、按 A：请求更新");
+        CHECK(pressUpdate(State::Latest) && pressUpdate(State::Failed), "已是最新版、上次失败：可以再点");
+        CHECK(!pressUpdate(State::Checking) && !pressUpdate(State::Downloading) && !pressUpdate(State::Done), "正在更新、已经更新好：再点没反应");
+        m.update = updater::Status();
+        m.reqUpdate = false;
     }
 
     // 主页的「重开」按 A

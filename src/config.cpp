@@ -62,50 +62,51 @@ std::string Render(const Config& c)
     };
     auto num = [](int v) { return std::to_string(v); };
     std::string o = "\xEF\xBB\xBF";
-    o += "; Better-IN-Q 配置。面板里改的设置会自动存回这里；手改的话下次进游戏生效。\r\n\r\n";
+    o += Tr("; Better-IN-Q 配置。面板里改的设置会自动存回这里；手改的话下次进游戏生效。\r\n\r\n");
     o += "[General]\r\n";
-    o += kv("QuestID", num(c.questId), "重开时接的任务 ID，0 = 用上一次的任务，-1 = 无（不重开，原地套用）");
-    o += kv("Reset", num(c.reset), "1 = 重置后回据点再接（慢，完全走正规流程）");
-    o += kv("AcceptOnly", num(c.acceptOnly), "1 = 只接任务，不出发");
-    o += kv("WyvernStart", num(c.wyvern), "1 = 普通地图用翼龙起始");
+    o += kv("QuestID", num(c.questId), Tr("重开时接的任务 ID，0 = 用上一次的任务，-1 = 无（不重开，原地套用）"));
+    o += kv("Reset", num(c.reset), Tr("1 = 重置后回据点再接（慢，完全走正规流程）"));
+    o += kv("AcceptOnly", num(c.acceptOnly), Tr("1 = 只接任务，不出发"));
+    o += kv("WyvernStart", num(c.wyvern), Tr("1 = 普通地图用翼龙起始"));
     // 套装名在面板里打不进 ; 和 #，这一行可以照旧带行尾注释（老版本写的配置也是这样）
-    o += kv("ActiveSet", c.activeSet, "重开时套用的全套（下面 [Set.名字]），空 = 不套");
-    o += kv("Food", num(c.food), "每次进任务都吃的猫饭（下面 [Food.编号]），0 = 不管");
-    o += kv("QuickBlackout", num(c.quickBlackout), "缩短转场黑屏");
-    o += kv("QuickReset", num(c.quickReset), "快速重置（关掉重开会慢一点）");
-    o += kv("FoodEveryQuest", num(c.foodEveryQuest), "1 = 自己正常接任务也换成插件的猫饭，0 = 只有插件重开才换");
-    o += kv("PanelOpacity", num(c.panelOpacity), "面板不透明度 30~100");
+    o += kv("ActiveSet", c.activeSet, Tr("重开时套用的全套（下面 [Set.名字]），空 = 不套"));
+    o += kv("Food", num(c.food), Tr("每次进任务都吃的猫饭（下面 [Food.编号]），0 = 不管"));
+    o += kv("QuickBlackout", num(c.quickBlackout), Tr("缩短转场黑屏"));
+    o += kv("QuickReset", num(c.quickReset), Tr("快速重置（关掉重开会慢一点）"));
+    o += kv("FoodEveryQuest", num(c.foodEveryQuest), Tr("1 = 自己正常接任务也换成插件的猫饭，0 = 只有插件重开才换"));
+    o += kv("PanelOpacity", num(c.panelOpacity), Tr("面板不透明度 30~100"));
+    o += kv("Language", c.language, Tr("界面语言 Language / 言語: zh = 中文, en = English, ja = 日本語"));
     if (!c.foods.empty()) {
         std::string order;
         for (int id : c.FoodIds()) order += (order.empty() ? "" : ",") + num(id);
-        o += kv("FoodOrder", order, "猫饭在面板里的顺序");
+        o += kv("FoodOrder", order, Tr("猫饭在面板里的顺序"));
     }
-    if (c.logFileLoads) o += kv("LogFileLoads", num(c.logFileLoads), "1 = 把游戏读的音效文件写进日志（排查用）");
-    if (!c.mantleFix) o += kv("MantleFix", num(c.mantleFix), "0 = 关掉黑龙开局脱衣装的修复（排查用）");
-    if (c.audioDiag) o += kv("AudioDiag", num(c.audioDiag), "1 = 记录音效诊断（排查用）");
+    if (c.logFileLoads) o += kv("LogFileLoads", num(c.logFileLoads), Tr("1 = 把游戏读的音效文件写进日志（排查用）"));
+    if (!c.mantleFix) o += kv("MantleFix", num(c.mantleFix), Tr("0 = 关掉黑龙开局脱衣装的修复（排查用）"));
+    if (c.audioDiag) o += kv("AudioDiag", num(c.audioDiag), Tr("1 = 记录音效诊断（排查用）"));
     if (c.debug) o += kv("Debug", num(c.debug), "");
     o += "\r\n[Hotkeys]\r\n";
-    o += "; 手柄：A B X Y LB RB LT RT LS RS Up Down Left Right View Menu\r\n";
-    o += "; 键盘：Ctrl Shift Alt F1~F12 A~Z 0~9 Num0~Num9 Num/ Num* Num- Num+ Num.（小键盘） Insert Delete Home End PageUp PageDown\r\n";
-    o += "; 多个组合用 | 隔开\r\n";
-    o += kv("Restart", c.hkRestart, "重开");
-    o += kv("ResetOnly", c.hkResetOnly, "只重置回据点（不接任务）");
-    o += kv("Panel", c.hkPanel, "打开/关闭面板");
-    if (c.audioDiag) o += kv("AudioMark", c.hkAudioMark, "音效诊断：标记音效异常的时刻");
-    o += "\r\n; 全套：Equip/Item 写游戏里的套装名字，或游戏列表里看到的编号\r\n";
+    o += Tr("; 手柄：A B X Y LB RB LT RT LS RS Up Down Left Right View Menu\r\n");
+    o += Tr("; 键盘：Ctrl Shift Alt F1~F12 A~Z 0~9 Num0~Num9 Num/ Num* Num- Num+ Num.（小键盘） Insert Delete Home End PageUp PageDown\r\n");
+    o += Tr("; 多个组合用 | 隔开\r\n");
+    o += kv("Restart", c.hkRestart, Tr("重开"));
+    o += kv("ResetOnly", c.hkResetOnly, Tr("只重置回据点（不接任务）"));
+    o += kv("Panel", c.hkPanel, Tr("打开/关闭面板"));
+    if (c.audioDiag) o += kv("AudioMark", c.hkAudioMark, Tr("音效诊断：标记音效异常的时刻"));
+    o += Tr("\r\n; 全套：Equip/Item 写游戏里的套装名字，或游戏列表里看到的编号\r\n");
     if (c.sets.empty())
-        o += ";[Set.示例]\r\n;Equip=1\r\n;Item=1\r\n;LinkRadial=0\r\n;Food=1\r\n;Quest=66845\r\n";
+        o += Tr(";[Set.示例]\r\n;Equip=1\r\n;Item=1\r\n;LinkRadial=0\r\n;Food=1\r\n;Quest=66845\r\n");
     for (const auto& s : c.sets) {
         o += "[Set." + s.name + "]\r\n";
         o += kv("Equip", s.equip, "");
         o += kv("Item", s.item, "");
-        o += kv("LinkRadial", num(s.linkRadial), "套道具时联动快捷栏");
+        o += kv("LinkRadial", num(s.linkRadial), Tr("套道具时联动快捷栏"));
         o += kv("Food", num(s.food), "");
-        o += kv("Quest", num(s.quest), "0 = 用上面的 QuestID，-1 = 无（原地套用）");
+        o += kv("Quest", num(s.quest), Tr("0 = 用上面的 QuestID，-1 = 无（原地套用）"));
         o += "\r\n";
     }
-    o += "; 猫饭：HP 0~5（+0~+50） Stamina 0~2（+0/+25/+50） Attack/Defense/ElemRes 0~3（无/小/中/大）"
-         " Skills 三个技能编号，-1 = 无\r\n";
+    o += Tr("; 猫饭：HP 0~5（+0~+50） Stamina 0~2（+0/+25/+50） Attack/Defense/ElemRes 0~3（无/小/中/大）"
+         " Skills 三个技能编号，-1 = 无\r\n");
     if (c.foods.empty())
         o += ";[Food.1]\r\n;HP=5\r\n;Stamina=2\r\n;Attack=3\r\n;Defense=0\r\n;ElemRes=0\r\n;Skills=9,32,39\r\n";
     for (const auto& kvp : c.foods) {
@@ -135,9 +136,17 @@ bool WriteAll(const std::wstring& path, const std::string& s, DWORD disposition)
 
 } // namespace
 
+Lang SystemLang()
+{
+    const int id = PRIMARYLANGID(::GetUserDefaultUILanguage());
+    return id == LANG_CHINESE ? Lang::Zh : id == LANG_JAPANESE ? Lang::Ja : Lang::En;
+}
+
 bool SaveDefaultConfig(const std::wstring& path)
 {
-    return WriteAll(path, Render(Config()), CREATE_NEW);
+    Config c;
+    c.language = LangCode(SystemLang());
+    return WriteAll(path, Render(c), CREATE_NEW);
 }
 
 bool SaveConfig(const std::wstring& path, const Config& cfg)
@@ -158,11 +167,11 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
     }
     if (!read) {
         if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            err = "配置文件读取失败，可能被其他程序占用";
+            err = Tr("配置文件读取失败，可能被其他程序占用");
             return false;
         }
         SaveDefaultConfig(path);
-        if (!ReadAll(path, txt)) { err = "配置文件读取失败，且无法创建"; return false; }
+        if (!ReadAll(path, txt)) { err = Tr("配置文件读取失败，且无法创建"); return false; }
     }
     cfg = Config();
     std::string sec;
@@ -213,6 +222,7 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
             else if (k == "AudioDiag") cfg.audioDiag = Bool(v);
             else if (k == "FoodEveryQuest") cfg.foodEveryQuest = Bool(v);
             else if (k == "PanelOpacity") cfg.panelOpacity = n < 30 ? 30 : (n > 100 ? 100 : n);
+            else if (k == "Language") cfg.language = LangCode(LangFromCode(v));
             else if (k == "Debug") cfg.debug = n;
             else if (k == "FoodOrder") {
                 for (std::size_t p = 0; p <= v.size();) {

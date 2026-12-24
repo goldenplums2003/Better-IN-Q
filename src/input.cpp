@@ -1,4 +1,5 @@
 #include "input.h"
+#include "lang.h"
 
 #include <windows.h>
 #include <xinput.h>
@@ -313,7 +314,7 @@ std::string PadComboSpec(unsigned mask, std::string& why)
 {
     int n = 0;
     for (unsigned m = mask; m; m &= m - 1) ++n;
-    if (n < 2) { why = "手柄至少要两个键一起按（单键会和游戏操作冲突）"; return std::string(); }
+    if (n < 2) { why = T(Str::HkPadTwo); return std::string(); }
     return PadComboText(mask);
 }
 
@@ -325,7 +326,7 @@ std::string KeyComboSpec(const std::vector<int>& vks, std::string& why)
         if (IsModifier(vk)) mod = true;
         else { main = true; chr |= IsCharKey(vk); }
     }
-    if (!main) { why = "Ctrl / Shift / Alt 之外还要再按一个键"; return std::string(); }
-    if (chr && !mod) { why = "字母、数字键要配 Ctrl / Shift / Alt（单按会和游戏操作冲突）"; return std::string(); }
+    if (!main) { why = T(Str::HkNeedMain); return std::string(); }
+    if (chr && !mod) { why = T(Str::HkNeedMod); return std::string(); }
     return KeyComboText(vks);
 }

@@ -91,39 +91,39 @@ std::wstring Widen(LPCSTR s)
 HANDLE WINAPI HkCreateW(LPCWSTR p, DWORD a, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD cd, DWORD fl, HANDLE t)
 {
     const HANDLE h = g_orig.createW(p, a, sh, sa, cd, fl, t);
-    if (p) Note("打开", p, h != INVALID_HANDLE_VALUE);
+    if (p) Note(Tr("打开"), p, h != INVALID_HANDLE_VALUE);
     return h;
 }
 HANDLE WINAPI HkCreateA(LPCSTR p, DWORD a, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD cd, DWORD fl, HANDLE t)
 {
     const HANDLE h = g_orig.createA(p, a, sh, sa, cd, fl, t);
     KeepLastError keep;   // Widen 里的 MultiByteToWideChar 也会动它
-    if (p) Note("打开", Widen(p), h != INVALID_HANDLE_VALUE);
+    if (p) Note(Tr("打开"), Widen(p), h != INVALID_HANDLE_VALUE);
     return h;
 }
 DWORD WINAPI HkAttrW(LPCWSTR p)
 {
     const DWORD r = g_orig.attrW(p);
-    if (p) Note("查属性", p, r != INVALID_FILE_ATTRIBUTES);
+    if (p) Note(Tr("查属性"), p, r != INVALID_FILE_ATTRIBUTES);
     return r;
 }
 DWORD WINAPI HkAttrA(LPCSTR p)
 {
     const DWORD r = g_orig.attrA(p);
     KeepLastError keep;
-    if (p) Note("查属性", Widen(p), r != INVALID_FILE_ATTRIBUTES);
+    if (p) Note(Tr("查属性"), Widen(p), r != INVALID_FILE_ATTRIBUTES);
     return r;
 }
 HANDLE WINAPI HkFindW(LPCWSTR p, LPWIN32_FIND_DATAW d)
 {
     const HANDLE h = g_orig.findW(p, d);
-    if (p) Note("查找", p, h != INVALID_HANDLE_VALUE);
+    if (p) Note(Tr("查找"), p, h != INVALID_HANDLE_VALUE);
     return h;
 }
 HANDLE WINAPI HkFindExW(LPCWSTR p, FINDEX_INFO_LEVELS lv, LPVOID d, FINDEX_SEARCH_OPS op, LPVOID f, DWORD fl)
 {
     const HANDLE h = g_orig.findExW(p, lv, d, op, f, fl);
-    if (p) Note("查找", p, h != INVALID_HANDLE_VALUE);
+    if (p) Note(Tr("查找"), p, h != INVALID_HANDLE_VALUE);
     return h;
 }
 
@@ -133,7 +133,7 @@ bool Install(std::string& info)
 {
     if (g_installed) return true;
     HMODULE k = ::GetModuleHandleW(L"kernel32.dll");
-    if (!k) { info = "kernel32 未加载"; return false; }
+    if (!k) { info = Tr("kernel32 未加载"); return false; }
     if (!g_orig.createW) {   // 先填好原函数再换指针：换完的下一瞬间游戏就可能调进来
         g_orig.createW = reinterpret_cast<CreateWFn>(::GetProcAddress(k, "CreateFileW"));
         g_orig.createA = reinterpret_cast<CreateAFn>(::GetProcAddress(k, "CreateFileA"));
@@ -161,7 +161,7 @@ bool Install(std::string& info)
         if (n) Log("文件：已替换 %s处的 %s", where.c_str(), fns[i].name);
         hits[i] += n;
         total += hits[i];
-        info += std::string(i ? "，" : "") + fns[i].name + " " + std::to_string(hits[i]) + " 处";
+        info += std::string(i ? Tr("，") : "") + fns[i].name + " " + std::to_string(hits[i]) + Tr(" 处");
     }
     // 打开文件那两个找到了就算装好（查属性、查找可能游戏根本不用）
     g_installed = hits[0] || hits[1];
@@ -185,12 +185,12 @@ std::vector<std::string> Drain()
     }
     std::vector<std::string> out;
     for (const Rec& r : recs) {
-        char head[64];
-        std::snprintf(head, sizeof(head), "文件：%02u:%02u:%02u.%03u %s%s ", r.t.wHour, r.t.wMinute, r.t.wSecond,
-                      r.t.wMilliseconds, r.api, r.ok ? "" : " 不存在");
+        char head[128];
+        std::snprintf(head, sizeof(head), Tr("文件：%02u:%02u:%02u.%03u %s%s "), r.t.wHour, r.t.wMinute, r.t.wSecond,
+                      r.t.wMilliseconds, r.api, r.ok ? "" : Tr(" 不存在"));
         out.push_back(head + ToUtf8(r.path));
     }
-    if (other) out.push_back("文件：本秒其他 nativePC 查询 " + std::to_string(other) + " 次");
+    if (other) out.push_back(Tr("文件：本秒其他 nativePC 查询 ") + std::to_string(other) + Tr(" 次"));
     return out;
 }
 

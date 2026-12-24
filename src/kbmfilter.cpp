@@ -160,10 +160,10 @@ bool g_diDone = false;
 bool HookDirectInput(std::string& info)
 {
     HMODULE m = ::GetModuleHandleW(L"dinput8.dll");
-    if (!m) { info = "游戏尚未加载 dinput8"; return false; }
+    if (!m) { info = Tr("游戏尚未加载 dinput8"); return false; }
     typedef HRESULT(WINAPI * CreateFn)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
     const CreateFn create = reinterpret_cast<CreateFn>(::GetProcAddress(m, "DirectInput8Create"));
-    if (!create) { info = "dinput8 中未找到 DirectInput8Create"; return false; }
+    if (!create) { info = Tr("dinput8 中未找到 DirectInput8Create"); return false; }
 
     int devices = 0, patched = 0;
     for (int wide = 0; wide < 2; ++wide) {
@@ -185,8 +185,8 @@ bool HookDirectInput(std::string& info)
         }
         static_cast<IUnknown*>(di)->Release();
     }
-    if (!devices) { info = "DirectInput 设备创建失败"; return false; }
-    info = "DirectInput 已替换 " + std::to_string(patched) + " 处";
+    if (!devices) { info = Tr("DirectInput 设备创建失败"); return false; }
+    info = Tr("DirectInput 已替换 ") + std::to_string(patched) + Tr(" 处");
     return true;
 }
 
@@ -210,16 +210,16 @@ bool Install(std::string& info)
         g_diDone = HookDirectInput(di);
         if (g_diDone) Log("键鼠：%s", di.c_str());
     } else {
-        di = "DirectInput 已替换";
+        di = Tr("DirectInput 已替换");
     }
 
     HMODULE u = ::GetModuleHandleW(L"user32.dll");
-    if (!u) { info = di + "；user32 尚未加载"; return false; }
+    if (!u) { info = di + Tr("；user32 尚未加载"); return false; }
     if (!g_orig.async) {   // 先填好原函数再换指针：换完的下一瞬间游戏就可能调进来
         g_orig.async = reinterpret_cast<KeyFn>(::GetProcAddress(u, "GetAsyncKeyState"));
         g_orig.key = reinterpret_cast<KeyFn>(::GetProcAddress(u, "GetKeyState"));
     }
-    if (!g_orig.async || !g_orig.key) { info = di + "；user32 中未找到按键查询函数"; return false; }
+    if (!g_orig.async || !g_orig.key) { info = di + Tr("；user32 中未找到按键查询函数"); return false; }
     const std::uintptr_t exe = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(nullptr));
     // fn 是系统函数本身（g_orig 接到别的插件后面以后就不是了）
     const struct { const char* name; void* fn; void* hk; void** orig; } fns[] = {
@@ -235,7 +235,7 @@ bool Install(std::string& info)
         const int n = hits[i] ? 0 : hook::ReplaceChained(exe, fns[i].fn, fns[i].hk, fns[i].orig, &where);
         if (n) Log("键鼠：已替换 %s处的 %s", where.c_str(), fns[i].name);
         hits[i] += n;
-        info += std::string("，") + fns[i].name + " " + std::to_string(hits[i]) + " 处";
+        info += std::string(Tr("，")) + fns[i].name + " " + std::to_string(hits[i]) + Tr(" 处");
     }
     g_installed = g_diDone && (hits[0] || hits[1]);
     return g_installed;
