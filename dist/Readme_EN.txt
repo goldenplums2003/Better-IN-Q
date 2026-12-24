@@ -1,4 +1,4 @@
-Better-IN-Q v1.1.0
+Better-IN-Q v1.1.1
 ==================
 
 A quick quest restart tool for Monster Hunter World: Iceborne (15.23.00), made as a game plugin.
@@ -9,7 +9,7 @@ It runs with the game, so no separate program is needed. Press a hotkey in the g
 -----------------------------
 dinput8.dll and loader.dll must be in the game folder. Without them the plugin is not loaded.
 
-After installing, "Better-IN-Q 1.1.0 is ready" appears in the chat when you are back at base.
+After installing, "Better-IN-Q 1.1.1 is ready" appears in the chat when you are back at base.
 If it does not, check nativePC\plugins\BetterINQ\BetterINQ.log:
   - No such file: the plugin was not loaded (the loader is missing, or antivirus software blocked the dll)
   - The file exists: it shows which step failed

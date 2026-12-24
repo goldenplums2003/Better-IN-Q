@@ -325,6 +325,45 @@ int main(int argc, char** argv)
               "字节对得上：正常挂");
     }
 
+    // 别的插件同时在改同一页（用老写法：改成可写 → 写 → 还原成只读）：我们不能崩，也不能把它弄崩，写进去的要对
+    {
+        static std::uintptr_t* pg = static_cast<std::uintptr_t*>(::VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        static volatile LONG stop = 0, rivals = 0, torn = 0;
+        static const std::uintptr_t kA = 0x1111111111111111ull, kB = 0x2222222222222222ull;
+        pg[0] = kA;
+        DWORD old = 0;
+        ::VirtualProtect(pg, 4096, PAGE_READONLY, &old);
+        HANDLE th[2];
+        th[0] = ::CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+            while (!stop) {
+                DWORD o = 0, t = 0;
+                if (!::VirtualProtect(pg + 64, 8, PAGE_EXECUTE_READWRITE, &o)) continue;
+                *const_cast<volatile std::uintptr_t*>(pg + 64) = (std::uintptr_t)rivals;
+                ::VirtualProtect(pg + 64, 8, o, &t);
+                ::InterlockedIncrement(&rivals);
+            }
+            return 0;
+        }, nullptr, 0, nullptr);
+        th[1] = ::CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+            while (!stop) {
+                const std::uintptr_t v = *const_cast<volatile std::uintptr_t*>(pg);
+                if (v != kA && v != kB) ::InterlockedIncrement(&torn);
+            }
+            return 0;
+        }, nullptr, 0, nullptr);
+        while (!rivals) ::Sleep(0);
+        int bad = 0;
+        for (int i = 0; i < 50000; ++i) {
+            const std::uintptr_t v = (i & 1) ? kA : kB;
+            if (!hook::WriteMem(reinterpret_cast<std::uintptr_t>(pg), &v, 8) || pg[0] != v) ++bad;
+        }
+        stop = 1;
+        ::WaitForMultipleObjects(2, th, TRUE, 5000);
+        const long other = rivals, half = torn;
+        CHECK(bad == 0 && other > 100, "和别的插件抢同一页写 5 万次：没崩，都写对了（错 %d 次，对方写了 %ld 次）", bad, other);
+        CHECK(half == 0, "别的线程没读到半截指针（%ld 次）", half);
+    }
+
     std::printf("\n%s（%d 项失败）\n", g_fail ? "有失败" : "全部通过", g_fail);
     return g_fail ? 1 : 0;
 }

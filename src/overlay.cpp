@@ -3,6 +3,7 @@
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #include "overlay.h"
 
+#include "hook.h"
 #include "log.h"
 
 #include <windows.h>
@@ -582,11 +583,7 @@ struct Slot {
 
 bool WriteSlot(void** at, void* v)
 {
-    DWORD old = 0;
-    if (!::VirtualProtect(at, sizeof(void*), PAGE_READWRITE, &old)) return false;
-    *at = v;
-    ::VirtualProtect(at, sizeof(void*), old, &old);
-    return true;
+    return hook::WriteMem(reinterpret_cast<std::uintptr_t>(at), &v, sizeof(v));
 }
 
 bool Hook(Slot& s)
@@ -615,12 +612,8 @@ bool Unhook(Slot& s)
 
 bool PatchSlot(void** slot, void* hook, void** orig)
 {
-    DWORD old = 0;
-    if (!::VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) return false;
-    *orig = *slot;
-    *slot = hook;
-    ::VirtualProtect(slot, sizeof(void*), old, &old);
-    return true;
+    *orig = *slot;   // 先记原函数再换：换完的下一瞬间就可能有人调进来
+    return ::hook::WriteMem(reinterpret_cast<std::uintptr_t>(slot), &hook, sizeof(hook));
 }
 
 // ================================================================ D3D11

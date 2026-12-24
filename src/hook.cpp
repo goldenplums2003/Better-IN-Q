@@ -149,13 +149,24 @@ std::uintptr_t Commit(const Emitter& e)
 
 bool WriteMem(std::uintptr_t addr, const void* bytes, std::size_t n)
 {
-    DWORD old = 0;
-    if (!::VirtualProtect(reinterpret_cast<void*>(addr), n, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(reinterpret_cast<void*>(addr), bytes, n);
-    DWORD tmp = 0;
-    ::VirtualProtect(reinterpret_cast<void*>(addr), n, old, &tmp);
-    ::FlushInstructionCache(::GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
-    return true;
+    // 别的插件可能同时在改同一页：它改完把页还原成只读，我们这时候直接写就崩（12-24 Better-IN-Q 和咒灵操术
+    // 启动时前后几毫秒改同一张 DirectInput 虚表撞上过）。交给系统写，写不进去只返回失败，隔一会儿重来
+    constexpr DWORD kExec = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    void* const at = reinterpret_cast<void*>(addr);
+    for (int i = 0; i < 100; ++i) {
+        DWORD old = 0, tmp = 0;
+        if (!::VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+        SIZE_T done = 0;
+        const bool ok = ::WriteProcessMemory(::GetCurrentProcess(), at, bytes, n, &done) && done == n;
+        // 数据页不还原成只读：别的插件可能正写到一半，还原了崩的就是它
+        ::VirtualProtect(at, n, (old & kExec) ? old : PAGE_READWRITE, &tmp);
+        if (ok) {
+            ::FlushInstructionCache(::GetCurrentProcess(), at, n);
+            return true;
+        }
+        ::Sleep(i < 20 ? 0 : 1);
+    }
+    return false;
 }
 
 bool PatchJump(std::uintptr_t site, std::size_t len, std::uintptr_t stub)

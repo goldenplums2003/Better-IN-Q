@@ -544,14 +544,11 @@ bool SameBytes(std::uintptr_t a, const std::uint8_t* want, std::size_t n)
     return game::Readable(a, n) && std::memcmp(reinterpret_cast<const void*>(a), want, n) == 0;
 }
 
-// 换一组指针（虚表在只读段里）。每格用原子交换，别的线程这时候调进来也读不到半截指针
+// 换一组指针（虚表在只读段里）。每格 8 字节一次写完，别的线程这时候调进来也读不到半截指针
 bool SwapPtrs(const std::vector<std::pair<std::uintptr_t, std::uintptr_t>>& w)
 {
     for (const auto& p : w) {
-        DWORD old = 0, tmp = 0;
-        if (!::VirtualProtect(reinterpret_cast<void*>(p.first), 8, PAGE_READWRITE, &old)) return false;
-        ::InterlockedExchangePointer(reinterpret_cast<void* volatile*>(p.first), reinterpret_cast<void*>(p.second));
-        ::VirtualProtect(reinterpret_cast<void*>(p.first), 8, old, &tmp);
+        if (!hook::WriteMem(p.first, &p.second, 8)) return false;
     }
     return true;
 }
