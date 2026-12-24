@@ -29,7 +29,7 @@ constexpr std::uintptr_t kBlackOut2   = EXE + 0x33F4F58;  // float 0.5 → 0.1
 constexpr std::uintptr_t pSave      = EXE + 0x5013950;    // 存档：+A8 基址，+A0 当前存档号，每档 0x26CC00
 constexpr std::uintptr_t pUiBase    = EXE + 0x51C4640;    // +278 → UI 管理
 constexpr std::uintptr_t pQuest     = EXE + 0x500ED30;    // 任务状态机
-constexpr std::uintptr_t pFood      = EXE + 0x500ECA0;    // 猫饭
+constexpr std::uintptr_t pFood      = EXE + 0x500ECA0;    // 玩家名册，猫饭在本机玩家那一格里（见 foodgate.h）
 constexpr std::uintptr_t pPlayerA   = EXE + 0x50EC7E8;    // +108 → 玩家
 constexpr std::uintptr_t pPlayerB   = EXE + 0x50EC750;    // +108 → 玩家（据点状态）
 constexpr std::uintptr_t pPlayerRoot = EXE + 0x50139A0;   // 和模组制作器同一个：+50 = 玩家实体（在场景里）

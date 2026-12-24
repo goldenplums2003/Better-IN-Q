@@ -288,6 +288,45 @@ int main()
         CHECK(!mm.Observe(ate, false), "还是那一顿：不重复记");
         CHECK(!mm.Observe(none, false) && mm.has && mm.v[0] == 5, "重开后游戏把饭清掉了：记着的还是刚才那份");
         CHECK(mm.Observe(ate2, false) && mm.v[0] == 3 && mm.v[3] == 1 && mm.v[5] == -1, "又吃了另一顿：换成新的");
+
+        // 打的时候技能用掉（猫的大毅力触发后，游戏把那一格清成 -1）：记着的还是完整的那份
+        MealMemory mu;
+        const int full[8] = {5, 2, 3, 0, 0, 9, 32, 39}, used[8] = {5, 2, 3, 0, 0, 9, -1, 39}, used2[8] = {5, 2, 3, 0, 0, -1, -1, 39};
+        CHECK(mu.Observe(full, false) && mu.v[6] == 32, "吃了带大毅力的饭：记下");
+        CHECK(!mu.Observe(used, false) && mu.v[6] == 32, "大毅力触发掉了：不改记着的");
+        CHECK(!mu.Observe(used, false) && mu.v[6] == 32, "之后每拍都是少一个技能的样子：还是不改");
+        CHECK(!mu.Observe(used2, false) && mu.v[5] == 9 && mu.v[6] == 32, "又用掉一个：还是不改");
+        CHECK(!mu.Observe(none, false) && !mu.Observe(full, true) && !mu.Observe(full, false) && mu.v[6] == 32, "重开写回完整的：不变");
+        CHECK(!mu.Observe(used, false) && mu.v[6] == 32, "重开后又触发一次：还是完整的那份");
+        CHECK(!mu.Observe(none, false) && mu.Observe(used, false) && mu.v[6] == -1, "没饭之后吃了一顿技能更少的：那是新的一顿，照记");
+        CHECK(mu.Observe(full, false) && mu.v[6] == 32, "换成技能更多的：照记");
+
+        // 猫饭写在名册里本机玩家的那一格，不是写死的第 3 格
+        std::vector<std::uint8_t> ro(Roster::kBytes, 0);
+        auto put = [&](int off, auto v) { std::memcpy(&ro[off], &v, sizeof(v)); };
+        auto seat = [&](int i, std::uint64_t key, int a, int b) {
+            const int e = Roster::kFirst + i * Roster::kSize;
+            put(e + 8, key); put(e + 0x10, (std::int32_t)a); put(e + 0x14, (std::int32_t)b);
+        };
+        const std::uint64_t me = 0x0110000112345678ull, none64 = ~0ull;
+        auto clear = [&] { for (int i = 0; i < Roster::kCount; ++i) seat(i, none64, -1, -1); };
+        clear();
+        put(Roster::kLocalKey, me);
+        CHECK(Roster::LocalSlot(ro.data()) == -1, "本机玩家还没登记：找不到");
+        for (int i = 0; i < 3; ++i) seat(i, i + 1, 100 + i, -1);
+        seat(3, me, 0, 0);
+        CHECK(Roster::LocalSlot(ro.data()) == 3 && Roster::MealOffset(3) == 0x19A8, "开游戏的样子：第 3 格，和老地址 +19A8 一致");
+        clear();
+        seat(0, me, -1, 2);
+        seat(3, 0x0110000187654321ull, 1, -1);
+        CHECK(Roster::LocalSlot(ro.data()) == 0 && Roster::MealOffset(0) == 0x3E8, "重新登记到第 0 格，第 3 格是队友：找到的是自己");
+        clear();
+        seat(5, me, -1, -1);
+        seat(9, me, 4, -1);
+        CHECK(Roster::LocalSlot(ro.data()) == 9 && !Roster::Used(ro.data(), 5), "空格里留着旧标识：不认");
+        seat(9, none64, -1, -1);
+        seat(23, me, 0, -1);
+        CHECK(Roster::LocalSlot(ro.data()) == 23, "最后一格也找得到");
     }
 
     // 猫饭顺序：存了能读回来；顺序表里没有的排在后面，删掉的不出现

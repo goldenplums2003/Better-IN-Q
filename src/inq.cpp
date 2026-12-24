@@ -44,6 +44,7 @@ bool g_wasLoading = false;
 
 // 诊断：钩子在游戏线程里只记个数，Tick 里再写日志
 volatile LONG g_evEquip = 0, g_evReset = 0, g_evAccept = 0, g_evDepart = 0;
+volatile LONG g_resetCursor = 0;   // 上次重置时菜单光标停在第几项
 // 重开 / 换装借用的调用点（ApplyResetAndEquip）：诊断计数，和等不到「正常的那一次」时的备用条件（见 OnApplyResetAndEquip）
 volatile LONG64 g_siteAx = 0, g_siteExact = 0, g_siteFallback = 0, g_questSite = 0;
 volatile std::uint64_t g_siteLastRax = 0, g_siteLastRbx = 0;
@@ -212,11 +213,22 @@ void OnApplyResetAndEquip(Ctx* c)
     const std::uintptr_t rdi = a - 0xB0;
     const std::uintptr_t rsi = P(a + 0x260);
     if (!rsi) { CantQ(); return; }
-    if (!Writable(rsi + 0x2410, 0x47C) || !Writable(rdi + 0x1DB4, 0xD24)) { CantQ(); return; }   // 同上：写不全就别发
+    // 重置等于替玩家点一下菜单里的「返回据点」。游戏点的是光标停着的那一项，不一定是第 0 项：
+    // 从菜单进过名片这类界面，光标就留在那一项上，菜单关了也不归零。CT 只换第 0 项，点到的就还是名片。
+    // 所以光标在哪一项，就把哪一项换成「返回据点」
+    const std::uintptr_t list = rsi + 0x1850;
+    if (!Readable(list + 0x1D8, 0xA0)) { CantQ(); return; }
+    std::uint32_t cur = Rd<std::uint32_t>(list + 0x274);
+    if (cur >= std::min<std::uint32_t>(Rd<std::uint32_t>(list + 0x1D8), 32)) cur = 0;   // +1D8 = 一共几项
+    if (!Writable(rsi + 0x2410, 0x47C) || !Writable(rdi + 0x1DB4, 0xD24 + cur * 8) || !Writable(list + 0x274, 4)) {   // 同上：写不全就别发
+        CantQ();
+        return;
+    }
+    Wr<std::uint32_t>(list + 0x274, cur);
     Wr<std::uint64_t>(rsi + 0x2478, kResetCmd);
-    Wr<std::uint64_t>(rsi + 0x2480, rsi + 0x1850);
+    Wr<std::uint64_t>(rsi + 0x2480, list);
     Wr<std::uint64_t>(rsi + 0x24B0, rsi + 0x2478);
-    Wr<std::uint64_t>(rdi + 0x2AD0, kResetCmd2);
+    Wr<std::uint64_t>(rdi + 0x2AD0 + cur * 8, kResetCmd2);
     Wr<std::uint32_t>(rdi + 0x1DB4, 2);
     Wr<std::uint8_t>(rdi + 0x2348, 0xC9);
     Wr<float>(rsi + 0x2410, 10.0f);
@@ -225,6 +237,7 @@ void OnApplyResetAndEquip(Ctx* c)
     c->rbx = rsi + 0x2270;
     c->rdi = rdi;
     c->rsi = rsi;
+    ::InterlockedExchange(&g_resetCursor, (LONG)cur);
     ::InterlockedIncrement(&g_evReset);
 }
 
@@ -986,7 +999,7 @@ void TraceTick()
     if (n.st != g_tseen.st || n.ui != g_tseen.ui || n.load != g_tseen.load || n.restart != g_tseen.restart)
         Log("状态：场景 %d，柜台 %d，读盘 %d，重开步骤 %d", (int)n.st, (int)n.ui, (int)n.load, n.restart);
     if (LONG v = ::InterlockedExchange(&g_evEquip, 0)) Log("游戏：换装备套装 %ld 次", v);
-    if (LONG v = ::InterlockedExchange(&g_evReset, 0)) Log("游戏：重置 %ld 次", v);
+    if (LONG v = ::InterlockedExchange(&g_evReset, 0)) Log("游戏：重置 %ld 次（菜单光标在第 %ld 项）", v, g_resetCursor);
     if (LONG v = ::InterlockedExchange(&g_evAccept, 0)) Log("游戏：接任务 %ld 次", v);
     if (LONG v = ::InterlockedExchange(&g_evDepart, 0)) Log("游戏：出发 %ld 次", v);
     g_tseen = n;
@@ -1007,19 +1020,32 @@ void QueueSet(const LoadoutSet& s)
     if (s.food) g.food = s.food;
 }
 
-// 游戏里的猫饭：8 个数（CT：pfood+19A4+i*4，i=1..8）
-bool ReadMeal(int* v)
+// 游戏里本机玩家的猫饭（8 个数）在哪：名册里他那一格（见 foodgate.h 的 Roster）。找不到返回 0。
+// 暂时不在册（正在重新登记）时，上次那一格还空着就先用它
+std::atomic<int> g_mealSlot{3};   // 上次在第几格；没找到过时是 CT 写死的第 3 格
+std::uintptr_t MealAddr()
 {
     const std::uintptr_t pf = P(pFood);
-    if (!pf || !Readable(pf + 0x19A8, 8 * 4)) return false;
-    for (int i = 0; i < 8; ++i) v[i] = Rd<std::int32_t>(pf + 0x19A8 + i * 4);
+    if (!pf || !Readable(pf, Roster::kBytes)) return 0;
+    const auto* r = reinterpret_cast<const std::uint8_t*>(pf);
+    const int i = Roster::LocalSlot(r);
+    if (i >= 0) g_mealSlot = i;
+    else if (Roster::Used(r, g_mealSlot)) return 0;
+    return pf + Roster::MealOffset(g_mealSlot);
+}
+
+bool ReadMeal(int* v)
+{
+    const std::uintptr_t a = MealAddr();
+    if (!a || !Readable(a, 8 * 4)) return false;
+    for (int i = 0; i < 8; ++i) v[i] = Rd<std::int32_t>(a + i * 4);
     return true;
 }
 bool WriteMeal(const int* v)
 {
-    const std::uintptr_t pf = P(pFood);
-    if (!pf) return false;
-    for (int i = 0; i < 8; ++i) Wr<std::int32_t>(pf + 0x19A8 + i * 4, (std::int32_t)v[i]);
+    const std::uintptr_t a = MealAddr();
+    if (!a) return false;
+    for (int i = 0; i < 8; ++i) Wr<std::int32_t>(a + i * 4, (std::int32_t)v[i]);
     return true;
 }
 
@@ -1105,6 +1131,11 @@ void WatchMeal(bool loading)
 {
     int now[8];
     if (!ReadMeal(now)) return;
+    static int s_slot = -1;
+    if (const int slot = g_mealSlot; slot != s_slot) {
+        Log("猫饭：本机玩家在名册第 %d 格", slot);
+        s_slot = slot;
+    }
     const bool ok = MealMemory::Valid(now);
     if (!std::equal(now, now + 8, g_mealRaw) && (ok || g_mealRawOk) && g_mealLogs < 300) {
         ++g_mealLogs;

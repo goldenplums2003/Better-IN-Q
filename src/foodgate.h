@@ -9,6 +9,42 @@
 // ============================================================================
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+// ============================================================================
+//  猫饭写在哪：玩家名册里本机玩家的那一格
+//
+//  [exe+500ECA0] 是玩家名册，从 +40 起 24 格，每格 740 字节：+8 玩家标识，+10 / +14 在两种联机会话里的编号
+//  （都小于 0 = 空格），+3A8 猫饭的 8 个数。本机玩家的标识在名册的 +AE40，游戏自己也是拿它一格格找的。
+//  老 IN-Q（CT）写死了 +19A8，那是第 3 格：开游戏时选存档界面先占了 0、1、2 格，本机玩家排在后面正好是第 3 格。
+//  可那三格后来会空出来，本机玩家要是重新登记过，就会换到前面的空格里，写第 3 格就吃不上了。
+// ============================================================================
+struct Roster {
+    static constexpr int kCount = 24, kFirst = 0x40, kSize = 0x740, kMeal = 0x3A8, kLocalKey = 0xAE40;
+    static constexpr int kBytes = kLocalKey + 8;   // 读名册要读到这里
+
+    template <class T> static T At(const std::uint8_t* r, int off)
+    {
+        T v;
+        std::memcpy(&v, r + off, sizeof(T));
+        return v;
+    }
+    static bool Used(const std::uint8_t* r, int i)
+    {
+        const int e = kFirst + i * kSize;
+        return At<std::int32_t>(r, e + 0x10) >= 0 || At<std::int32_t>(r, e + 0x14) >= 0;
+    }
+    // 本机玩家在第几格，不在册返回 -1
+    static int LocalSlot(const std::uint8_t* r)
+    {
+        const std::uint64_t key = At<std::uint64_t>(r, kLocalKey);
+        for (int i = 0; i < kCount; ++i)
+            if (Used(r, i) && At<std::uint64_t>(r, kFirst + i * kSize + 8) == key) return i;
+        return -1;
+    }
+    static int MealOffset(int slot) { return kFirst + slot * kSize + kMeal; }
+};
 
 // ============================================================================
 //  「当前猫饭」：记住玩家自己吃的猫饭
@@ -17,10 +53,12 @@
 //  重开后游戏不再给饭的效果，所以平时（不在读盘时）每拍看一眼，有饭就记下；
 //  选了「当前猫饭」的话，重开进任务的那次读盘把记下的写回去。
 //  没饭（全 0、技能全是 -1 或全是 0）和不像猫饭的数（越界）不记：被游戏清掉之后，记着的还是上一份。
+//  打的时候用掉的技能（猫的大毅力触发后），游戏会把那一格清成 -1：这不是新的一顿，记着的还是完整的那份。
 // ============================================================================
 struct MealMemory {
     bool has = false;
     int v[8] = {0, 0, 0, 0, 0, -1, -1, -1};
+    int last[8] = {0, 0, 0, 0, 0, -1, -1, -1};   // 上一次看到的（不在读盘时），没饭也算
 
     // 范围同配置里的预设：体力 0~5，耐力 0~2，攻击 / 防御 / 耐性 0~3，技能 -1~56
     static bool Valid(const int* m)
@@ -37,10 +75,20 @@ struct MealMemory {
         const bool zero = m[5] == 0 && m[6] == 0 && m[7] == 0;   // 整块清成 0 的情况（三个技能都是 0 号的饭不存在）
         return none || zero;
     }
+    // m 是不是 from 用掉了技能的样子：别的都一样，只有技能变成了 -1
+    static bool UsedUp(const int* m, const int* from)
+    {
+        if (!std::equal(m, m + 5, from)) return false;
+        for (int i = 5; i < 8; ++i) if (m[i] != from[i] && m[i] != -1) return false;
+        return true;
+    }
     // 每拍把游戏里现在的 8 个数给它。返回 true = 记下了新的一份
     bool Observe(const int* m, bool loading)
     {
-        if (loading || !Valid(m) || Empty(m)) return false;
+        if (loading || !Valid(m)) return false;
+        const bool same = UsedUp(m, last);   // 和上一次一样，或者只是用掉了技能
+        std::copy(m, m + 8, last);
+        if (same || Empty(m)) return false;
         if (has && std::equal(m, m + 8, v)) return false;
         std::copy(m, m + 8, v);
         has = true;
