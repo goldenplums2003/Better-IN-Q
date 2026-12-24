@@ -67,6 +67,17 @@ struct Config {
         const LoadoutSet* s = activeSet.empty() ? nullptr : FindSet(activeSet);
         return (s && s->quest) ? s->quest : questId;
     }
+    // 进任务时实际吃的猫饭，同上
+    int EffectiveFood() const {
+        const LoadoutSet* s = activeSet.empty() ? nullptr : FindSet(activeSet);
+        return (s && s->food) ? s->food : food;
+    }
+    // 在猫饭页选一份：当前套装里指定了猫饭就改套装里的（重开时以套装的为准，只改全局的不起作用），否则改全局的
+    void PickFood(int id) {
+        for (auto& s : sets)
+            if (!activeSet.empty() && s.name == activeSet && s.food) { s.food = id; return; }
+        food = id;
+    }
     // 猫饭按面板里的顺序排好的编号
     std::vector<int> FoodIds() const {
         std::vector<int> r;

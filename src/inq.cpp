@@ -825,7 +825,7 @@ void ApplyOptions(const Config& cfg)
     const LoadoutSet* s = cfg.activeSet.empty() ? nullptr : cfg.FindSet(cfg.activeSet);
     g.questId = (std::uint32_t)cfg.questId;   // 0 = 用上一次的任务（QuestLoad 里会去读）
     if (s && s->quest > 100 && s->quest <= 67809) g.questId = (std::uint32_t)s->quest;   // 和 QuestLoad 认的范围一致
-    g.food = (s && s->food) ? s->food : cfg.food;
+    g.food = cfg.EffectiveFood();
     g_wantQuickReset = cfg.quickReset;
     SyncQuickReset();
 }

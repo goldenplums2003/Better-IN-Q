@@ -31,13 +31,13 @@ volatile LONG g_stop = 0;
 #if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
 #if defined(BINQ_AUDIOTEST)   // sh build.sh audiotest：发给能复现音效丢失的人用，音效诊断一直开着，不用改配置
-const char* const kVersion = "1.1.1 音效诊断测试版";
+const char* const kVersion = "1.1.2 音效诊断测试版";
 #else
-const char* const kVersion = "1.1.1 测试版";
+const char* const kVersion = "1.1.2 测试版";
 #endif
 const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "1.1.1";
+const char* const kVersion = "1.1.2";
 #endif
 
 #if defined(BINQ_AUDIOTEST)

@@ -577,7 +577,7 @@ void PageHome(Model& m)
     auto add = [&](const std::string& t) { sub += (sub.empty() ? "" : " · ") + t; };
     if (set) add(TF(Str::SubSet, set->name));
     if (set && !set->item.empty()) add(TF(Str::SubItem, set->item));
-    const int food = (set && set->food) ? set->food : c.food;
+    const int food = c.EffectiveFood();
     if (food) add(c.FoodName(food));
     if (!sub.empty()) Text(fReg, szSmall, kMuted, sub.c_str(), true);
     ImGui::Dummy(ImVec2(0, 24 * S));
@@ -1026,19 +1026,20 @@ void PageSetEdit(Model& m)
 void PageFood(Model& m)
 {
     Config& c = *m.cfg;
-    const bool has = c.foods.count(c.food) > 0;
-    PageHeader(T(Str::FoodTitle), has ? TF(Str::FoodActive, c.FoodName(c.food)).c_str() : nullptr, false);
+    const int cur = c.EffectiveFood();   // 当前套装里指定了猫饭的话是套装的
+    const bool has = c.foods.count(cur) > 0;
+    PageHeader(T(Str::FoodTitle), has || cur == kFoodCurrent ? TF(Str::FoodActive, c.FoodName(cur)).c_str() : nullptr, false);
     std::vector<int> ids = c.FoodIds();
     int from = -1, to = -1, open = 0;
     const int n = (int)ids.size();
     for (int i = 0; i < n; ++i) {
         const int id = ids[i];
         ImGui::PushID(id);
-        const bool pressed = Row("food", c.FoodName(id).c_str(), FoodSummary(c.foods.at(id)).c_str(), id == c.food, 54 * S);
+        const bool pressed = Row("food", c.FoodName(id).c_str(), FoodSummary(c.foods.at(id)).c_str(), id == cur, 54 * S);
         int moveTo = -1;
         if (ReorderRow(pressed, i, n, moveTo)) open = id;
         if (moveTo >= 0) { from = i; to = moveTo; }
-        if (has ? id == c.food : i == 0) FocusDefault();
+        if (has ? id == cur : i == 0) FocusDefault();
         ImGui::PopID();
     }
     if (from >= 0) {
@@ -1073,7 +1074,7 @@ void PageFoodEdit(Model& m)
     auto it = c.foods.find(g_editFood);
     if (it == c.foods.end()) { Go(kFood); return; }
     FoodPreset& f = it->second;
-    const bool active = c.food == g_editFood;
+    const bool active = c.EffectiveFood() == g_editFood;
     const std::string title = c.FoodName(g_editFood);
     PageHeader(title.c_str(), active ? T(Str::FoodThisActive) : nullptr, true);
 
@@ -1118,13 +1119,13 @@ void PageFoodEdit(Model& m)
     // 确认 = 每次进任务都吃这个
     ImGui::Dummy(ImVec2(0, 14 * S));
     if (PillButton("##ok", T(Str::Confirm), ImGui::GetContentRegionAvail().x, 54 * S, kPrimary)) {
-        c.food = g_editFood;
+        c.PickFood(g_editFood);
         m.reqSave = true;
         Go(kFood);
     }
     ImGui::Dummy(ImVec2(0, 4 * S));
     if (DeleteButton(title)) {
-        if (active) c.food = 0;
+        if (c.food == g_editFood) c.food = 0;
         for (auto& s : c.sets) if (s.food == g_editFood) s.food = 0;
         c.foods.erase(it);
         m.reqSave = true;

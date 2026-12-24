@@ -306,6 +306,7 @@ int main()
               cfg.activeSet.c_str(), PageName(ui::DebugPage()));
 
         cfg.food = 0;
+        cfg.activeSet.clear();                   // 套装里的猫饭会盖过全局的，先不用套装
         ui::DebugGo(4, 0);
         for (int i = 0; i < 4; ++i) Frame();
         Press(ImGuiKey_GamepadDpadUp);
@@ -316,6 +317,33 @@ int main()
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(ui::DebugPage() == 4 && cfg.food == foodBefore, "编辑页按「确认」：每次进任务都吃这份（%d，%s）", cfg.food,
               PageName(ui::DebugPage()));
+        cfg.activeSet = setBefore;
+
+        // 当前套装里绑了猫饭：在猫饭页换一份，进任务吃的就得是新选的（玩家反馈：不换套装就换不了猫饭）
+        {
+            const Config saved = cfg;
+            for (const int bound : {1, kFoodCurrent}) {
+                cfg = saved;
+                cfg.foods[2] = FoodPreset();
+                cfg.foodOrder = {1, 2};
+                for (auto& s : cfg.sets) if (s.name == cfg.activeSet) s.food = bound;
+                cfg.sets.push_back(LoadoutSet());
+                cfg.sets.back().name = "别的套装";
+                cfg.sets.back().food = 1;
+                m.reqSave = false;
+                ui::DebugGo(5, 2);               // 猫饭 2 的编辑页
+                for (int i = 0; i < 4; ++i) Frame();
+                for (int i = 0; i < 9; ++i) Press(ImGuiKey_GamepadDpadDown);
+                Press(ImGuiKey_GamepadDpadUp);   // 最底下是「删除」，上面一格是「确认」
+                Press(ImGuiKey_GamepadFaceDown);
+                CHECK(ui::DebugPage() == 4 && m.reqSave && cfg.EffectiveFood() == 2,
+                      "套装绑着猫饭（%d），猫饭页确认另一份：进任务吃新选的（%d，%s）", bound, cfg.EffectiveFood(),
+                      PageName(ui::DebugPage()));
+                CHECK(cfg.activeSet == setBefore && cfg.sets.back().food == 1, "套装没被取消，别的套装的猫饭不变");
+            }
+            cfg = saved;
+            m.reqSave = false;
+        }
 
         // 套装编辑页的下拉第一项也是「—」：选它 = 这一项不换
         LoadoutSet* mila = const_cast<LoadoutSet*>(cfg.FindSet("米拉"));
@@ -597,6 +625,7 @@ int main()
         cfg.foods[3].hp = 3;
         cfg.foodOrder.clear();
         cfg.food = 3;
+        cfg.activeSet.clear();                               // 套装里的猫饭会盖过全局的
         ui::OnOpen(m);
         for (int i = 0; i < 4; ++i) Frame();
         ui::DebugGo(4, 0);
@@ -606,6 +635,7 @@ int main()
         CHECK(cfg.FoodIds() == std::vector<int>({3, 1, 2}) && m.reqSave, "猫饭 3 挪到最上面：顺序 3,1,2");
         cfg.foods = foodsBefore;
         cfg.food = foodBefore;
+        cfg.activeSet = activeBefore;
         cfg.foodOrder.clear();
         m.reqSave = false;
     }
