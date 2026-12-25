@@ -31,6 +31,7 @@ struct Model {
 
     bool reqRestart = false;              // 立刻重开
     std::string reqApplySet;              // 原地换上这一套（套装名）
+    bool reqEat = false;                  // 猫饭页按了「应用」（cfg->food 已经改好）
     bool reqSave = false;                 // 配置改了，存盘并生效
     bool reqClose = false;                // 关面板
     bool reqUpdate = false;               // 更新到最新版
@@ -70,6 +71,7 @@ void DebugSetSearch(const char* text);
 void DebugFocusName();
 // 测试 / 截图用：下一帧在编辑页直接弹出删除确认
 void DebugOpenDelete();
+void DebugOpenLang();
 // 测试用：这一帧列表（套装 / 猫饭）第 i 行的中心
 bool DebugRowCenter(int i, float& x, float& y);
 std::string DebugNameWarn();

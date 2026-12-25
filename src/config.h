@@ -37,15 +37,14 @@ struct Config {
     bool acceptOnly = false;    // 只接任务不出发
     bool wyvern = false;        // 普通地图用翼龙起始
     std::string activeSet;      // 重开时套用的全套，空 = 不套用
-    int food = 0;               // 每次进任务都吃的猫饭，0 = 不管
+    int food = 0;               // 猫饭页「应用」的那份：每次进任务都吃，0 = 不管（自己吃了以自己吃的为准，见 foodgate.h）
     bool quickBlackout = true;  // 缩短转场黑屏
-    bool quickReset = true;     // 快速重置（CT 的 +1B71596 4→5，重置时跳过一段流程）
     bool logFileLoads = false;  // 把游戏读的音效文件写进日志（排查煌黑龙音效用，见 filelog.h）
     bool mantleFix = true;      // 黑龙开局脱衣装的修复（排查用：0 = 关掉做对照）
     bool audioDiag = false;     // 音效诊断：把游戏和 Wwise 之间的声音调用全记下来（排查用，见 audiodiag.h）
-    bool foodEveryQuest = false;  // 自己正常接任务出发时也换成插件的猫饭（关着 = 只有插件重开才换）
     int panelOpacity = 80;      // 面板不透明度 %，越小越透
     std::string language = "zh";  // 界面语言 zh / en / ja（见 lang.h）。老配置里没有这一项 = 中文
+    bool psPad = false;         // 面板里的手柄按键按 PlayStation 的叫法显示（L1、× 这类），默认 Xbox 的
     int debug = 0;
 
     // [Hotkeys]  多个组合用 | 隔开，例如  LB+RB+LT+RT | Ctrl+R
@@ -67,16 +66,10 @@ struct Config {
         const LoadoutSet* s = activeSet.empty() ? nullptr : FindSet(activeSet);
         return (s && s->quest) ? s->quest : questId;
     }
-    // 进任务时实际吃的猫饭，同上
+    // 重开时实际吃的猫饭，同上。套装里的只在重开时用，自己正常进任务吃的是 food
     int EffectiveFood() const {
         const LoadoutSet* s = activeSet.empty() ? nullptr : FindSet(activeSet);
         return (s && s->food) ? s->food : food;
-    }
-    // 在猫饭页选一份：当前套装里指定了猫饭就改套装里的（重开时以套装的为准，只改全局的不起作用），否则改全局的
-    void PickFood(int id) {
-        for (auto& s : sets)
-            if (!activeSet.empty() && s.name == activeSet && s.food) { s.food = id; return; }
-        food = id;
     }
     // 猫饭按面板里的顺序排好的编号
     std::vector<int> FoodIds() const {

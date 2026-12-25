@@ -21,7 +21,7 @@ constexpr const char* kAobApplyResetAndEquip = "48 8B CB FF 50 70 8B 4B 58";
 constexpr const char* kAobQuestLoad = "F7 81 98 22 00 00 11 00 00 80 48 8B D9 0F 84 8F 00 00 00 F3";
 
 // ---- 常量补丁 ----
-constexpr std::uintptr_t kQuickReset  = EXE + 0x1B71596;  // dd 4 → 5（代码段里的立即数）
+constexpr std::uintptr_t kQuickReset  = EXE + 0x1B71596;  // dd 4 → 5（代码段里的立即数），快速重置：重置时跳过任务状态 4、5
 constexpr std::uintptr_t kBlackOut1   = EXE + 0x2FC6A1C;  // float 1.4 → 0.1
 constexpr std::uintptr_t kBlackOut2   = EXE + 0x33F4F58;  // float 0.5 → 0.1
 

@@ -1,4 +1,4 @@
-Better-IN-Q v1.1.2
+Better-IN-Q v1.2.0
 ==================
 
 A quick quest restart tool for Monster Hunter World: Iceborne (15.23.00), made as a game plugin.
@@ -9,7 +9,7 @@ It runs with the game, so no separate program is needed. Press a hotkey in the g
 -----------------------------
 dinput8.dll and loader.dll must be in the game folder. Without them the plugin is not loaded.
 
-After installing, "Better-IN-Q 1.1.2 is ready" appears in the chat when you are back at base.
+After installing, "Better-IN-Q 1.2.0 is ready" appears in the chat when you are back at base.
 If it does not, check nativePC\plugins\BetterINQ\BetterINQ.log:
   - No such file: the plugin was not loaded (the loader is missing, or antivirus software blocked the dll)
   - The file exists: it shows which step failed
@@ -49,11 +49,11 @@ Sets       A set = equipment loadout + item loadout + meal + quest, all applied 
            "Apply now": uses this set and applies the equipment, items and meal immediately, without restarting
            Reorder: drag with the mouse, or select and press LB / RB (keyboard Ctrl + Up / Down). Meals work the same way
 Meals      Health, stamina, attack, defense, elemental resistance and three Felyne skills
-           Open a meal and press "Confirm" to eat it on every quest
-           "Also use on normal departures" off: the meal is only applied after a restart or gear change by the plugin
-           On: the selected meal is used on every quest
+           "Apply": eaten on every quest. A meal eaten in the game takes priority
+           The meal of a set is only used on restart and by "Apply now"
 Settings   Restart mode (restart directly / return to base, then accept / accept only), Wingdrake start,
-           shorter black screens, quick reset, language (中文 / English / 日本語), panel opacity, hotkeys
+           panel opacity, hotkeys. The language button is to the right of the title (中文 / English / 日本語)
+           Button names can be shown for Xbox or PlayStation
            Hotkeys: select a box and press A, press the keys you want, then release to save
            While recording, press only X (gamepad) or Delete (keyboard) to clear the box
 

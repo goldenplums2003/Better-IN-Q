@@ -178,7 +178,7 @@ int main()
     ui::DebugGo(6, 0);
     for (int i = 0; i < 4; ++i) Frame();
     CHECK(!ui::DebugSidebarFocused() && ui::DebugPage() == 6, "去设置页：焦点在设置页内容里（%s）", PageName(ui::DebugPage()));
-    for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
+    for (int i = 0; i < 3; ++i) Press(ImGuiKey_GamepadDpadDown);
     g_sideTrace.clear();
     Press(ImGuiKey_GamepadDpadLeft);
     {
@@ -313,13 +313,33 @@ int main()
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(ui::DebugPage() == 5 && cfg.food == 0, "猫饭列表第一行就是猫饭：点进编辑页，还没选它（%s）",
               PageName(ui::DebugPage()));
-        for (int i = 0; i < 8; ++i) Press(ImGuiKey_GamepadDpadDown);   // 五排档位、三个技能 → 确认
+        auto toButtons = [&](ImGuiKey side) {     // 五排档位、三个技能 → 底下一排：左「保存」右「应用」
+            for (int i = 0; i < 8; ++i) Press(ImGuiKey_GamepadDpadDown);
+            Press(side);
+        };
+        cfg.foods[cfg.FoodIds()[0]].attack = 1;
+        toButtons(ImGuiKey_GamepadDpadLeft);
+        CHECK(!ui::DebugSidebarFocused(), "底下一排往左：停在「保存」，没跑进侧栏");
+        m.reqSave = m.reqEat = false;
         Press(ImGuiKey_GamepadFaceDown);
-        CHECK(ui::DebugPage() == 4 && cfg.food == foodBefore, "编辑页按「确认」：每次进任务都吃这份（%d，%s）", cfg.food,
+        CHECK(ui::DebugPage() == 4 && cfg.food == 0 && m.reqSave && !m.reqEat, "「保存」：回列表，不应用（%d，%s）", cfg.food,
               PageName(ui::DebugPage()));
+        Press(ImGuiKey_GamepadDpadUp);
+        Press(ImGuiKey_GamepadFaceDown);
+        toButtons(ImGuiKey_GamepadDpadRight);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(ui::DebugPage() == 4 && cfg.food == foodBefore && m.reqEat && m.reqSave, "「应用」：每次进任务都吃这份（%d，%s）", cfg.food,
+              PageName(ui::DebugPage()));
+        m.reqEat = false;
+        ui::DebugGo(5, cfg.food);
+        for (int i = 0; i < 4; ++i) Frame();
+        toButtons(ImGuiKey_GamepadDpadRight);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(ui::DebugPage() == 4 && cfg.food == 0 && !m.reqEat && m.reqSave, "已应用的那份，按钮是「取消应用」：之后不再写（%d）", cfg.food);
+        cfg.food = foodBefore;
         cfg.activeSet = setBefore;
 
-        // 当前套装里绑了猫饭：在猫饭页换一份，进任务吃的就得是新选的（玩家反馈：不换套装就换不了猫饭）
+        // 当前套装里绑了猫饭：在猫饭页应用另一份，只改平时进任务吃的，套装里的不能动（玩家反馈：套装里的被替换掉）
         {
             const Config saved = cfg;
             for (const int bound : {1, kFoodCurrent}) {
@@ -330,17 +350,18 @@ int main()
                 cfg.sets.push_back(LoadoutSet());
                 cfg.sets.back().name = "别的套装";
                 cfg.sets.back().food = 1;
-                m.reqSave = false;
+                m.reqSave = m.reqEat = false;
                 ui::DebugGo(5, 2);               // 猫饭 2 的编辑页
                 for (int i = 0; i < 4; ++i) Frame();
-                for (int i = 0; i < 9; ++i) Press(ImGuiKey_GamepadDpadDown);
-                Press(ImGuiKey_GamepadDpadUp);   // 最底下是「删除」，上面一格是「确认」
+                toButtons(ImGuiKey_GamepadDpadRight);
                 Press(ImGuiKey_GamepadFaceDown);
-                CHECK(ui::DebugPage() == 4 && m.reqSave && cfg.EffectiveFood() == 2,
-                      "套装绑着猫饭（%d），猫饭页确认另一份：进任务吃新选的（%d，%s）", bound, cfg.EffectiveFood(),
-                      PageName(ui::DebugPage()));
-                CHECK(cfg.activeSet == setBefore && cfg.sets.back().food == 1, "套装没被取消，别的套装的猫饭不变");
+                CHECK(ui::DebugPage() == 4 && m.reqSave && m.reqEat && cfg.food == 2, "套装绑着猫饭（%d），猫饭页应用另一份：平时进任务吃新的（%d，%s）",
+                      bound, cfg.food, PageName(ui::DebugPage()));
+                CHECK(cfg.activeSet == setBefore && cfg.EffectiveFood() == bound && cfg.sets.back().food == 1,
+                      "套装里的猫饭没被改掉，重开时还是吃它（%d）", cfg.EffectiveFood());
+                for (int i = 0; i < 3; ++i) Frame();
             }
+            m.reqEat = false;
             cfg = saved;
             m.reqSave = false;
         }
@@ -739,17 +760,63 @@ int main()
             }
             CHECK(ImGui::GetIO().Fonts->Fonts.Size <= 5, "%s：各页都画得出来，字体没有重复加载（%d 个）", LangCode(l), ImGui::GetIO().Fonts->Fonts.Size);
         }
-        // 设置页里用手柄切：直到语言变掉为止往下、往右按
-        ui::DebugGo(6, 0);
-        for (int i = 0; i < 4; ++i) Frame();
-        for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
-        const std::string before = cfg.language;
+        // 设置页标题右边的语言按钮：进页往上就到，A 打开列表
+        const bool resetBefore = cfg.reset, acceptBefore = cfg.acceptOnly;
+        cfg.reset = cfg.acceptOnly = false;
+        auto toLang = [&] {
+            ui::DebugGo(6, 0);
+            for (int i = 0; i < 4; ++i) Frame();
+            Press(ImGuiKey_GamepadDpadUp);
+            Press(ImGuiKey_GamepadFaceDown);
+        };
+        const char* const want[] = {"en", "ja", "zh"};
+        for (int k = 0; k < 3; ++k) {
+            const std::string before = cfg.language;
+            m.reqSave = false;
+            toLang();
+            const bool opened = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+            for (int i = 0; i < (k < 2 ? 1 : 2); ++i) Press(k < 2 ? ImGuiKey_GamepadDpadDown : ImGuiKey_GamepadDpadUp);
+            Press(ImGuiKey_GamepadFaceDown);
+            CHECK(opened && cfg.language == want[k] && m.reqSave && cfg.language == LangCode(CurLang()) && ui::DebugPage() == 6 &&
+                      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId),
+                  "设置页往上、A、选一种：马上生效并存盘，还在设置页（%s → %s）", before.c_str(), cfg.language.c_str());
+        }
         m.reqSave = false;
-        for (ImGuiKey k : {ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceDown}) Press(k);
-        CHECK(cfg.language != before && m.reqSave && cfg.language == LangCode(CurLang()) && ui::DebugPage() == 6,
-              "设置页用手柄切语言：马上生效并存盘，还在设置页（%s → %s）", before.c_str(), cfg.language.c_str());
+        toLang();
+        Press(ImGuiKey_GamepadFaceRight);
+        CHECK(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && ui::DebugPage() == 6 && cfg.language == "zh" && !m.reqSave,
+              "语言列表里按 B：只关列表，不换语言、不退页");
+        Press(ImGuiKey_GamepadDpadDown);
+        Press(ImGuiKey_GamepadDpadDown);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(cfg.reset && !cfg.acceptOnly, "从语言按钮往下：回到「重开方式」，一行一行走（第二行）");
+        cfg.reset = resetBefore;
+        cfg.acceptOnly = acceptBefore;
         SetLang(Lang::Zh);
         cfg.language = "zh";
+        m.reqSave = false;
+
+        // 手柄按键的叫法：三个重开方式、翼龙起始、不透明度，下一行就是它
+        ui::DebugGo(6, 0);
+        for (int i = 0; i < 4; ++i) Frame();
+        Press(ImGuiKey_GamepadDpadUp);
+        for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
+        const std::string hk = cfg.hkRestart;
+        Press(ImGuiKey_GamepadFaceDown);
+        Press(ImGuiKey_GamepadDpadDown);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(cfg.psPad && m.reqSave && ui::DebugPage() == 6 && cfg.hkRestart == hk, "手柄按键选 PlayStation：只换显示，快捷键没变（%s）", cfg.hkRestart.c_str());
+        for (int pg : {0, 1, 2, 4, 6}) {
+            ui::DebugGo(pg, 0);
+            for (int i = 0; i < 4; ++i) Frame();
+        }
+        ui::DebugStartCapture(m, 1, true);
+        Hold(0);
+        Hold(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_A);
+        Hold(0);
+        CHECK(cfg.hkPanel.find("A+View") == 0, "按 PlayStation 显示时录键：存的还是 Xbox 的写法（%s）", cfg.hkPanel.c_str());
+        cfg.hkPanel = "View+Menu | Insert";
+        cfg.psPad = false;
         m.reqSave = false;
     }
 

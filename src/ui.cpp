@@ -60,6 +60,8 @@ std::string g_nameWarn;     // 套装名字不合规（空的、重名）的提�
 bool g_dragMoved = false;   // 这一下鼠标按住拖过位置：松开时别当成点开
 ImVec2 g_panelMin, g_panelMax;   // 面板外框（确认弹窗摆在它正中）
 bool g_openDelete = false;       // 测试用：下一帧直接弹出删除确认
+bool g_openLang = false;         // 测试用：下一帧直接弹出语言列表
+bool g_ps = false;               // 手柄按键按 PlayStation 的叫法显示（设置里选的）
 std::vector<ImRect> g_rowRects;   // 测试用：这一帧列表各行的位置
 int g_questTarget = -1;     // 给谁选任务：-1 = 全局，>=0 = cfg.sets[i]
 char g_search[96] = {};
@@ -233,7 +235,7 @@ bool Focused() { return ImGui::IsItemFocused() && NavVisible(); }
 // ---------------------------------------------------------------------------
 //  线条图标（在 c 为中心、半边长 r 的方块里画）
 // ---------------------------------------------------------------------------
-enum Icon { kIcRefresh, kIcSearch, kIcShield, kIcBowl, kIcFlag, kIcGear, kIcBack, kIcPlus };
+enum Icon { kIcRefresh, kIcSearch, kIcShield, kIcBowl, kIcFlag, kIcGear, kIcBack, kIcPlus, kIcGlobe };
 
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col)
 {
@@ -288,6 +290,11 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col)
     case kIcPlus:
         dl->AddLine(P(-0.6f, 0.0f), P(0.6f, 0.0f), col, t);
         dl->AddLine(P(0.0f, -0.6f), P(0.0f, 0.6f), col, t);
+        break;
+    case kIcGlobe:
+        dl->AddCircle(c, r * 0.82f, col, 28, t);
+        dl->AddEllipse(c, ImVec2(r * 0.36f, r * 0.82f), col, 0.0f, 24, t);
+        dl->AddLine(P(-0.82f, 0.0f), P(0.82f, 0.0f), col, t);
         break;
     }
 }
@@ -491,16 +498,17 @@ void PageHeader(const char* title, const char* sub, bool back)
 }
 
 // 选择弹窗：返回选中的下标（没选返回 -1）
-int PickPopup(const char* id, const std::vector<std::string>& items, int current)
+int PickPopup(const char* id, const std::vector<std::string>& items, int current, float minW = 320)
 {
     int picked = -1;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(320 * S, 0), ImVec2(420 * S, 460 * S));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(minW * S, 0), ImVec2(420 * S, 460 * S));
     if (ImGui::BeginPopup(id)) {
         for (int i = 0; i < (int)items.size(); ++i) {
             ImGui::PushID(i);
             if (Row("it", items[i].c_str(), nullptr, i == current, 40 * S)) { picked = i; ImGui::CloseCurrentPopup(); }
-            if (i == current && ImGui::IsWindowAppearing()) {
+            if (i == current && ImGui::IsWindowAppearing()) {   // 打开时焦点停在现在选中的那一项
                 ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+                ImGui::SetItemDefaultFocus();   // 弹窗刚出现时 ImGui 自己还会挑一次默认项（第一项），也换成它
                 ImGui::SetScrollHereY(0.4f);
             }
             ImGui::PopID();
@@ -508,6 +516,37 @@ int PickPopup(const char* id, const std::vector<std::string>& items, int current
         ImGui::EndPopup();
     }
     return picked;
+}
+
+// 界面语言：设置页标题右边的小按钮，点开选。地球图标 + 语言自己的写法，看不懂现在这种语言的人也找得到
+void LangButton(Model& m)
+{
+    static const std::vector<std::string> names = {"中文", "English", "日本語"};
+    const int cur = (int)CurLang();
+    const ImVec2 back = ImGui::GetCursorScreenPos();
+    const ImVec2 ts = TextSize(fReg, szBody, names[cur].c_str());
+    const float h = 36 * S, icon = 8 * S, padX = 14 * S, gap = 8 * S;
+    const float w = padX * 2 + icon * 2 + gap + ts.x;
+    const float x1 = back.x + ImGui::GetContentRegionAvail().x;
+    ImGui::SetCursorScreenPos(ImVec2(std::floor(x1 - w), std::floor(back.y + (szPage - h) * 0.5f)));
+    BeginCustom();
+    const bool pressed = ImGui::InvisibleButton("##lang", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
+    EndCustom();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, ImGui::IsItemHovered() || ImGui::IsPopupOpen("pick_lang") ? kSoftHot : kSoft, h * 0.5f);
+    if (Focused()) dl->AddRect(a - ImVec2(3, 3) * S, b + ImVec2(3, 3) * S, kGold, h * 0.5f + 3 * S, 0, 2.0f * S);
+    DrawIcon(dl, kIcGlobe, ImVec2(a.x + padX + icon, (a.y + b.y) * 0.5f), icon, kGold);
+    dl->AddText(fReg, szBody, ImVec2(a.x + padX + icon * 2 + gap, std::floor((a.y + b.y - ts.y) * 0.5f)), kText, names[cur].c_str());
+    if (pressed || g_openLang) { g_openLang = false; ImGui::OpenPopup("pick_lang"); }
+    ImGui::SetNextWindowPos(ImVec2(b.x, b.y + 6 * S), ImGuiCond_Always, ImVec2(1.0f, 0.0f));   // 贴着按钮右下角往下展开
+    const int p = PickPopup("pick_lang", names, cur, 170);
+    if (p >= 0 && p != cur) {
+        SetLang((Lang)p);
+        m.cfg->language = LangCode((Lang)p);
+        m.reqSave = true;
+    }
+    ImGui::SetCursorScreenPos(back);
 }
 
 std::string QuestLabel(int id, const char* zeroText)
@@ -539,13 +578,32 @@ std::string SetSummary(const Config& c, const LoadoutSet& s)
     return r.empty() ? T(Str::EmptySet) : r;
 }
 
+// 手柄按键显示成什么：按设置里选的叫法（Xbox / PlayStation）
+std::string PadText(unsigned mask) { return PadComboText(mask, g_ps); }
+
+// 快捷键里的一组（不带 |）显示成什么：手柄的按上面的叫法，键盘的照原样
+std::string AltText(const std::string& alt)
+{
+    const Hotkey h = ParseHotkey(alt);
+    if (h.alts.size() != 1 || !h.alts[0].IsPad() || !h.alts[0].keys.empty()) return alt;
+    const Combo& k = h.alts[0];
+    return PadText(k.pad | (k.lt ? kPadLT : 0u) | (k.rt ? kPadRT : 0u));
+}
+
 std::string HotkeyText(const std::string& spec)
 {
     std::string r;
-    for (char ch : spec) {
-        if (ch == '+') r += " + ";
-        else if (ch == '|') r += T(Str::Or);
-        else if (ch != ' ') r += ch;
+    for (std::size_t p = 0; p <= spec.size();) {
+        const std::size_t bar = std::min(spec.find('|', p), spec.size());
+        std::string alt = spec.substr(p, bar - p);
+        p = bar + 1;
+        alt.erase(std::remove(alt.begin(), alt.end(), ' '), alt.end());
+        if (alt.empty()) continue;
+        if (!r.empty()) r += T(Str::Or);
+        for (char ch : AltText(alt)) {
+            if (ch == '+') r += " + ";
+            else r += ch;
+        }
     }
     return r;
 }
@@ -680,7 +738,7 @@ void PageQuests(Model& m)
     const bool zeroRow = !searching;
     const bool noneRow = !searching;
     if (zeroRow) {
-        if (Row("q0", forSet ? T(Str::FollowGlobal) : T(Str::CurrentQuest), forSet ? T(Str::FollowGlobalNote) : nullptr, target == 0)) pick(0);
+        if (Row("q0", forSet ? T(Str::FollowGlobal) : T(Str::CurrentQuest), nullptr, target == 0)) pick(0);
         if (target == 0) FocusDefault();
         if (target == 0 && g_scrollToSel > 0) { ImGui::SetScrollHereY(0.3f); --g_scrollToSel; }
     }
@@ -757,7 +815,8 @@ bool ReorderRow(bool pressed, int i, int n, int& moveTo)
 void ReorderHint()
 {
     ImGui::Dummy(ImVec2(0, 4 * S));
-    Text(fReg, szSmall, kFaint, T(Str::ReorderHint), true);
+    Text(fReg, szSmall, kFaint,
+         TF(Str::ReorderHint, PadText(XINPUT_GAMEPAD_LEFT_SHOULDER), PadText(XINPUT_GAMEPAD_RIGHT_SHOULDER)).c_str(), true);
 }
 
 // 编辑页底部的「删除」：先弹框确认，确认了返回 true
@@ -844,7 +903,7 @@ void PageSets(Model& m)
 {
     Config& c = *m.cfg;
     const int activeIdx = ActiveSetIndex(c);
-    PageHeader(T(Str::SetsTitle), activeIdx >= 0 ? TF(Str::SetsActive, c.activeSet).c_str() : nullptr, false);
+    PageHeader(T(Str::SetsTitle), nullptr, false);
     int from = -1, to = -1, open = -1;
     const int n = (int)c.sets.size();
     for (int i = 0; i < n; ++i) {
@@ -887,7 +946,7 @@ void PageSetEdit(Model& m)
     if (g_editSet < 0 || g_editSet >= (int)c.sets.size()) { Go(kSets); return; }
     LoadoutSet& s = c.sets[g_editSet];
     const bool active = s.name == c.activeSet;
-    PageHeader(s.name.c_str(), active ? T(Str::SetActive) : nullptr, true);
+    PageHeader(s.name.c_str(), nullptr, true);
 
     // 名字：套装是按名字认的（重开时套用哪一套、配置文件里的分节），不能空、不能和别的套装重名。
     // 打完（回车、点别处）才改名；不合规的不改，框下面说明原因，框里退回原来的名字
@@ -1022,13 +1081,13 @@ void PageSetEdit(Model& m)
     }
 }
 
-// 猫饭列表：点某一份进编辑页，在那里按「确认」就每次进任务都吃它
+// 猫饭列表：点某一份进编辑页，在那里按「应用」就每次进任务都吃它
 void PageFood(Model& m)
 {
     Config& c = *m.cfg;
-    const int cur = c.EffectiveFood();   // 当前套装里指定了猫饭的话是套装的
+    const int cur = c.food;              // 「应用」的那份，和套装里的无关
     const bool has = c.foods.count(cur) > 0;
-    PageHeader(T(Str::FoodTitle), has || cur == kFoodCurrent ? TF(Str::FoodActive, c.FoodName(cur)).c_str() : nullptr, false);
+    PageHeader(T(Str::FoodTitle), nullptr, false);
     std::vector<int> ids = c.FoodIds();
     int from = -1, to = -1, open = 0;
     const int n = (int)ids.size();
@@ -1063,9 +1122,6 @@ void PageFood(Model& m)
         m.reqSave = true;
         Go(kFoodEdit);
     }
-    ImGui::Dummy(ImVec2(0, 10 * S));
-    if (ToggleRow("##fe", T(Str::FoodEveryQuest), nullptr, &c.foodEveryQuest))
-        m.reqSave = true;
 }
 
 void PageFoodEdit(Model& m)
@@ -1074,9 +1130,9 @@ void PageFoodEdit(Model& m)
     auto it = c.foods.find(g_editFood);
     if (it == c.foods.end()) { Go(kFood); return; }
     FoodPreset& f = it->second;
-    const bool active = c.EffectiveFood() == g_editFood;
+    const bool active = c.food == g_editFood;
     const std::string title = c.FoodName(g_editFood);
-    PageHeader(title.c_str(), active ? T(Str::FoodThisActive) : nullptr, true);
+    PageHeader(title.c_str(), nullptr, true);
 
     // 名字：空着就叫「猫饭 编号」。这一格打字时输入法照常能用（别处面板会把输入法摘掉）
     if (g_nameFor != g_editFood) {
@@ -1116,10 +1172,17 @@ void PageFoodEdit(Model& m)
         if (p >= 0) { f.skill[k] = skills[p].id; m.reqSave = true; }
     }
 
-    // 确认 = 每次进任务都吃这个
+    // 保存 = 回列表（内容随改随存）；应用 = 每次进任务都吃这个，不动套装里的
     ImGui::Dummy(ImVec2(0, 14 * S));
-    if (PillButton("##ok", T(Str::Confirm), ImGui::GetContentRegionAvail().x, 54 * S, kPrimary)) {
-        c.PickFood(g_editFood);
+    const float gap = 12 * S, bw = std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f);
+    if (PillButton("##save", T(Str::Save), bw, 54 * S, kSecondary)) {
+        m.reqSave = true;
+        Go(kFood);
+    }
+    ImGui::SameLine(0, gap);
+    if (PillButton("##apply", active ? T(Str::UnapplyFood) : T(Str::ApplyFood), bw, 54 * S, active ? kSecondary : kPrimary)) {
+        c.food = active ? 0 : g_editFood;
+        m.reqEat = !active;
         m.reqSave = true;
         Go(kFood);
     }
@@ -1294,14 +1357,14 @@ void HotkeyChip(const char* id, std::string& spec, bool pad, float w, float h, M
         if (g_cap.armed) {
             std::vector<int> keys = g_cap.keyAcc;
             for (int vk : m.keysHeld) if (std::find(keys.begin(), keys.end(), vk) == keys.end()) keys.push_back(vk);
-            text = pad ? PadComboText(g_cap.padAcc | m.padHeld) : KeyComboText(keys);
+            text = pad ? PadText(g_cap.padAcc | m.padHeld) : KeyComboText(keys);
         }
         if (text.empty()) text = g_cap.armed ? T(Str::HkPress) : T(Str::HkRelease);
         col = kGold;
     } else {
         dl->AddRectFilled(a, b, hov ? kSoftHot : kSoft, rr);
         if (focused) dl->AddRect(a - ImVec2(3, 3) * S, b + ImVec2(3, 3) * S, kGold, rr + 3 * S, 0, 2.0f * S);
-        text = cur.empty() ? T(Str::HkUnset) : cur;
+        text = cur.empty() ? T(Str::HkUnset) : AltText(cur);
         col = cur.empty() ? kFaint : kText;
     }
     float fs = szBody;
@@ -1345,6 +1408,7 @@ void HotkeyHeader()
 void PageSettings(Model& m)
 {
     Config& c = *m.cfg;
+    LangButton(m);
     PageHeader(T(Str::SettingsTitle), nullptr, false);
 
     Text(fReg, szSmall, kFaint, T(Str::RestartMode));
@@ -1359,22 +1423,10 @@ void PageSettings(Model& m)
     ImGui::Dummy(ImVec2(0, 10 * S));
 
     if (ToggleRow("##wy", T(Str::Wyvern), T(Str::WyvernNote), &c.wyvern)) m.reqSave = true;
-    if (ToggleRow("##bo", T(Str::Blackout), T(Str::BlackoutNote), &c.quickBlackout)) m.reqSave = true;
-    if (ToggleRow("##qr", T(Str::QuickReset), nullptr, &c.quickReset)) m.reqSave = true;
     ImGui::Dummy(ImVec2(0, 10 * S));
 
     Text(fReg, szSmall, kFaint, T(Str::Panel));
     ImGui::Dummy(ImVec2(0, 2 * S));
-    {
-        // 语言名各用自己的写法：界面是哪种语言都认得出来
-        static const char* const names[] = {"中文", "English", "日本語"};
-        int v = (int)CurLang();
-        if (SegRow("lang", T(Str::Language), &v, 3, names, false) && v != (int)CurLang()) {
-            SetLang((Lang)v);
-            c.language = LangCode((Lang)v);
-            m.reqSave = true;
-        }
-    }
     {
         const float w = ImGui::GetContentRegionAvail().x;
         const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1392,16 +1444,23 @@ void PageSettings(Model& m)
 
     Text(fReg, szSmall, kFaint, T(Str::Hotkeys));
     ImGui::Dummy(ImVec2(0, 2 * S));
+    {
+        // 手柄按键按哪种手柄的叫法显示。只换显示，按键本身不变
+        static const std::vector<std::string> pads = {"Xbox", "PlayStation"};
+        if (ValueRow("##padstyle", T(Str::PadButtons), pads[c.psPad].c_str())) ImGui::OpenPopup("pick_pad");
+        const int p = PickPopup("pick_pad", pads, c.psPad, 220);
+        if (p >= 0) { c.psPad = p == 1; m.reqSave = true; }
+    }
+    ImGui::Dummy(ImVec2(0, 4 * S));
     HotkeyHeader();
     HotkeyRow("##hk1", T(Str::Restart), c.hkRestart, m);
     HotkeyRow("##hk2", T(Str::HkResetOnly), c.hkResetOnly, m);
     HotkeyRow("##hk3", T(Str::HkPanel), c.hkPanel, m, true);
     ImGui::Dummy(ImVec2(0, 4 * S));
-    const char* hint = !g_cap.spec ? T(Str::HkHint)
-                       : g_cap.pad ? T(Str::HkHintPad)
-                                   : T(Str::HkHintKey);
-    Text(fReg, szSmall, g_capWhy.empty() ? kFaint : kWarn, g_capWhy.empty() ? hint : g_capWhy.c_str(), true);
-    Text(fReg, szSmall, kFaint, T(Str::HkClearHint), true);
+    const std::string hint = !g_cap.spec ? TF(Str::HkHint, PadText(XINPUT_GAMEPAD_A), PadText(XINPUT_GAMEPAD_X))
+                             : g_cap.pad ? T(Str::HkHintPad)
+                                         : T(Str::HkHintKey);
+    Text(fReg, szSmall, g_capWhy.empty() ? kFaint : kWarn, g_capWhy.empty() ? hint.c_str() : g_capWhy.c_str(), true);
     ImGui::Dummy(ImVec2(0, 14 * S));
 
     Text(fReg, szSmall, kFaint, ("Better-IN-Q " + m.version).c_str());
@@ -1494,12 +1553,13 @@ bool Sidebar(float x, float y, float w, float h)
     }
     ImGui::SetCursorPos(ImVec2(x, y + h - 28 * S));
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    CenterText(dl, fReg, szSmall * 0.9f, ImVec2(p.x + w * 0.5f, p.y), kFaint, T(Str::BackHint));
+    CenterText(dl, fReg, szSmall * 0.9f, ImVec2(p.x + w * 0.5f, p.y), kFaint,
+               TF(Str::BackHint, PadText(XINPUT_GAMEPAD_B)).c_str());
     return focused >= 0;
 }
 
 // Windows 自带的字体。merge = 补进上一个加载的字体（那个字体没有的字从这里取）
-ImFont* LoadFont(std::initializer_list<const char*> names, int index = 0, bool merge = false)
+ImFont* LoadFont(std::initializer_list<const char*> names, int index = 0, bool merge = false, const ImWchar* exclude = nullptr)
 {
     wchar_t win[MAX_PATH] = {};
     ::GetWindowsDirectoryW(win, MAX_PATH);
@@ -1509,6 +1569,7 @@ ImFont* LoadFont(std::initializer_list<const char*> names, int index = 0, bool m
     fc.OversampleH = 1;
     fc.FontNo = index;
     fc.MergeMode = merge;
+    fc.GlyphExcludeRanges = exclude;
     // 字体文件不在（精简过的系统、Wine 下是 .ttf）：返回空、换下一个。不带这个标志 ImGui 会直接断言
     fc.Flags |= ImFontFlags_NoLoadError;
     for (const char* n : names)
@@ -1549,8 +1610,12 @@ void Init(float scale)
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
 
-    fCn[0] = LoadFont({"msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc"});
-    fCn[1] = LoadFont({"msyhbd.ttc", "msyhbd.ttf"});
+    // PS 手柄的 □ △ ○：雅黑里的又小又淡，换成 Segoe UI Symbol 的（没有这个字体就还用雅黑的）
+    static const ImWchar kPadShapes[] = {0x25A1, 0x25A1, 0x25B3, 0x25B3, 0x25CB, 0x25CB, 0};
+    fCn[0] = LoadFont({"msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc"}, 0, false, kPadShapes);
+    if (fCn[0]) LoadFont({"seguisym.ttf", "msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc"}, 0, true);
+    fCn[1] = LoadFont({"msyhbd.ttc", "msyhbd.ttf"}, 0, false, kPadShapes);
+    if (fCn[1]) LoadFont({"seguisym.ttf", "msyhbd.ttc", "msyhbd.ttf"}, 0, true);
     if (!fCn[0]) fCn[0] = io.Fonts->AddFontDefault();
     if (!fCn[1]) fCn[1] = fCn[0];
     io.FontDefault = fCn[0];
@@ -1637,6 +1702,7 @@ std::string DebugCaptureWhy() { return g_capWhy; }
 void DebugSetSearch(const char* text) { std::snprintf(g_search, sizeof(g_search), "%s", text); }
 void DebugFocusName() { g_focusName = true; }
 void DebugOpenDelete() { g_openDelete = true; }
+void DebugOpenLang() { g_openLang = true; }
 bool DebugRowCenter(int i, float& x, float& y)
 {
     if (i < 0 || i >= (int)g_rowRects.size()) return false;
@@ -1664,6 +1730,7 @@ void Draw(Model& m, float screenW, float screenH)
 {
     if (!m.cfg) return;
     UseLangFonts();
+    g_ps = m.cfg->psPad;
     m.wantIme = false;   // 名字框这一帧在打字的话会再置上
     const float W = 560 * S;
     const float sideW = 86 * S;

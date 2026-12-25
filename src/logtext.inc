@@ -85,18 +85,15 @@ X("每次进任务都吃的猫饭（下面 [Food.编号]），0 = 不管",
 X("缩短转场黑屏",
   "Shorter black screens",
   "暗転を短縮")
-X("快速重置（关掉重开会慢一点）",
-  "Quick reset (restarts are slower when off)",
-  "高速リセット（オフにするとリスタートが少し遅くなる）")
-X("1 = 自己正常接任务也换成插件的猫饭，0 = 只有插件重开才换",
-  "1 = also use this meal on normal departures, 0 = only on restarts by the plugin",
-  "1 = 通常のクエスト出発時にもこのネコ飯を使用、0 = プラグインでのリスタート時のみ")
 X("面板不透明度 30~100",
   "Panel opacity, 30 to 100",
   "パネルの不透明度 30～100")
 X("界面语言 Language / 言語: zh = 中文, en = English, ja = 日本語",
   "Interface language 界面语言 / 言語: zh = 中文, en = English, ja = 日本語",
   "表示言語 界面语言 / Language: zh = 中文, en = English, ja = 日本語")
+X("面板里手柄按键的叫法：xbox 或 ps",
+  "Gamepad button names in the panel: xbox or ps",
+  "パネルに表示するボタン名：xbox または ps")
 X("猫饭在面板里的顺序",
   "Order of the meals in the panel",
   "パネルでのネコ飯の並び順")
@@ -304,24 +301,15 @@ X("·衣装修复安装失败\n",
 X("·衣装修复未安装，该处已被其他模组修改（如 MantleRemover）\n",
   "- Mantle fix not installed, another mod already changed this code (such as MantleRemover)\n",
   "・装衣の修正は未設置。他の MOD（MantleRemover など）が同じ箇所を変更済み\n")
-X("补丁：快速重置未修改，当前值与原值不符（%s）",
-  "Patch: quick reset not applied, current value differs from the original (%s)",
-  "パッチ：高速リセットは未適用、現在の値が元の値と異なります（%s）")
-X("·快速重置未修改，原值不匹配\n",
-  "- Quick reset not applied, the original value does not match\n",
-  "・高速リセットは未適用、元の値が一致しません\n")
 X("转场黑屏1",
   "black screen 1",
   "暗転1")
 X("转场黑屏2",
   "black screen 2",
   "暗転2")
-X("快速重置：值已被修改为 %u，停止管理",
-  "Quick reset: value changed to %u by something else, no longer managed",
-  "高速リセット：値が %u に変更されたため、管理を停止")
-X("快速重置：%s",
-  "Quick reset: %s",
-  "高速リセット：%s")
+X("快速重置",
+  "quick reset",
+  "高速リセット")
 X("开",
   "on",
   "オン")
@@ -337,9 +325,9 @@ X("回据点再接",
 X("直接重开",
   "restart directly",
   "直接リスタート")
-X("%s：内存 %llu MB，句柄 %lu，窗口对象 %lu（峰值 %lu），GDI %lu；已重开 %d 次，%s，快速重置%s",
-  "%s: memory %llu MB, handles %lu, window objects %lu (peak %lu), GDI %lu; restarts %d, %s, quick reset %s",
-  "%s：メモリ %llu MB、ハンドル %lu、ウィンドウオブジェクト %lu（最大 %lu）、GDI %lu；リスタート %d 回、%s、高速リセット%s")
+X("%s：内存 %llu MB，句柄 %lu，窗口对象 %lu（峰值 %lu），GDI %lu；已重开 %d 次，%s",
+  "%s: memory %llu MB, handles %lu, window objects %lu (peak %lu), GDI %lu; restarts %d, %s",
+  "%s：メモリ %llu MB、ハンドル %lu、ウィンドウオブジェクト %lu（最大 %lu）、GDI %lu；リスタート %d 回、%s")
 X("玩家数据读取失败",
   "failed to read player data",
   "プレイヤーデータの読み取りに失敗")
@@ -352,9 +340,9 @@ X("，倒地",
 X("只重置回据点",
   "reset only",
   "リセットのみ")
-X("重开：第 %d 次，距上次读盘 %lld 秒，场景 %d，柜台 %d，%s，%s，快速重置%s",
-  "Restart: #%d, %lld s since the last load, scene %d, counter %d, %s, %s, quick reset %s",
-  "リスタート：%d 回目、前回のロードから %lld 秒、シーン %d、受付 %d、%s、%s、高速リセット%s")
+X("重开：第 %d 次，距上次读盘 %lld 秒，场景 %d，柜台 %d，%s，%s",
+  "Restart: #%d, %lld s since the last load, scene %d, counter %d, %s, %s",
+  "リスタート：%d 回目、前回のロードから %lld 秒、シーン %d、受付 %d、%s、%s")
 X("线程快照失败（err=%lu，本进程 %d 条，OpenThread err=%lu）",
   "thread snapshot failed (err=%lu, %d threads in this process, OpenThread err=%lu)",
   "スレッドのスナップショットに失敗（err=%lu、本プロセス %d 個、OpenThread err=%lu）")
@@ -457,6 +445,21 @@ X("非读盘",
 X("猫饭：已记录当前猫饭",
   "Meal: current meal recorded",
   "ネコ飯：現在のネコ飯を記録")
+X("猫饭：检测到游戏内用餐，以此为准",
+  "Meal: eaten in game, takes priority",
+  "ネコ飯：ゲーム内での食事を検出、こちらを優先")
+X("猫饭：正常读盘，写入已应用的 %d 号",
+  "Meal: normal loading, writing applied meal %d",
+  "ネコ飯：通常のロード、適用中の %d 番を書き込み")
+X("猫饭：正常读盘，保留现有猫饭，未写入 %d 号",
+  "Meal: normal loading, current meal kept, meal %d not written",
+  "ネコ飯：通常のロード、現在のネコ飯を維持し %d 番は書き込まない")
+X("猫饭：读盘后位于据点，已恢复为读盘前的状态",
+  "Meal: at base after loading, restored to the state before loading",
+  "ネコ飯：ロード後は拠点のため、ロード前の状態に復元")
+X("猫饭：已应用 %d 号",
+  "Meal: meal %d applied",
+  "ネコ飯：%d 番を適用")
 X("猫饭：原地写入 %d 号",
   "Meal: wrote meal %d in place",
   "ネコ飯：%d 番をその場で書き込み")

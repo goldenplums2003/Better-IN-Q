@@ -27,17 +27,17 @@ namespace {
 HMODULE g_module = nullptr;
 volatile LONG g_stop = 0;
 // 测试版（sh build.sh testdll，-DBINQ_TEST）：版本号带「测试版」，开局在聊天框说一声，日志里一眼认得出。
-// 功能和正式版一样；查问题要的开关（快速重置、记音效文件、衣装修复）都在配置里
+// 功能和正式版一样；查问题要的开关（记音效文件、衣装修复）都在配置里
 #if defined(BINQ_TEST)
 #define BINQ_ANY_TEST 1
 #if defined(BINQ_AUDIOTEST)   // sh build.sh audiotest：发给能复现音效丢失的人用，音效诊断一直开着，不用改配置
-const char* const kVersion = "1.1.2 音效诊断测试版";
+const char* const kVersion = "1.2.0 音效诊断测试版";
 #else
-const char* const kVersion = "1.1.2 测试版";
+const char* const kVersion = "1.2.0 测试版";
 #endif
 const char* const kTestNote = "Better-IN-Q：这是测试版，测完请装回正式版";
 #else
-const char* const kVersion = "1.1.2";
+const char* const kVersion = "1.2.0";
 #endif
 
 #if defined(BINQ_AUDIOTEST)
@@ -166,8 +166,8 @@ bool InstallAudioDiag(std::string& info)
         const Config& c = g_cfg;
         Say(Str::ChatDiagOn, c.hkAudioMark);
         char b[256];
-        std::snprintf(b, sizeof(b), "配置：回据点再接 %d，只接任务 %d，翼龙 %d，缩短黑屏 %d，快速重置 %d，衣装修复 %d，猫饭 %d，全套 %d", c.reset,
-                      c.acceptOnly, c.wyvern, c.quickBlackout, c.quickReset, c.mantleFix, c.food != 0, !c.activeSet.empty());
+        std::snprintf(b, sizeof(b), "配置：回据点再接 %d，只接任务 %d，翼龙 %d，缩短黑屏 %d，衣装修复 %d，猫饭 %d，全套 %d", c.reset,
+                      c.acceptOnly, c.wyvern, c.quickBlackout, c.mantleFix, c.food != 0, !c.activeSet.empty());
         audiodiag::Note(b);
     }
     return ok;
@@ -350,6 +350,11 @@ DWORD WINAPI Worker(LPVOID)
                 inq::RequestRestart(g_cfg, true);
             }
 
+            if (m.reqEat) {
+                m.reqEat = false;
+                inq::FoodApplied(g_cfg);
+                inq::ApplyOptions(g_cfg);   // 之前自己吃的不算了：重开用的也换成它
+            }
             if (m.reqClose) { m.reqClose = false; SetPanel(false); }
             if (m.reqRestart) {
                 m.reqRestart = false;

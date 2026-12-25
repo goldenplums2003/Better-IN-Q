@@ -19,8 +19,10 @@ Better-IN-Q only improves the interface, fixes bugs and refines the experience. 
 - Restart the current quest with one hotkey (gamepad LB+RB+LT+RT by default): restart directly, return to base and then accept, or accept only
 - Apply a full set on restart: equipment loadout, item loadout, meal and quest. With the quest set to "None", the gear is applied in place without restarting
 - A set can use "Current meal" to keep the meal you ate yourself after a restart
+- The meal applied on the Meals page is eaten on every quest. A meal eaten in the game takes priority. The meal of a set is only used on restart
 - A separate hotkey that only resets to base (not set by default)
-- Interface language: 中文 / English / 日本語, under Settings > Panel. The first run follows the Windows display language. The log and the comments in the config file use the same language
+- Interface language: 中文 / English / 日本語, next to the title of the Settings page. The first run follows the Windows display language. The log and the comments in the config file use the same language
+- Button names in the panel can be shown for an Xbox or PlayStation controller
 - One-click update: the button at the bottom of Settings downloads the latest version from this repository's Releases and takes effect after restarting the game. It only goes online when clicked and keeps your settings
 - In-game panel (View+Menu on a gamepad, or Insert on the keyboard): change quest (search by name or ID), change set, change meal, settings
 - While the panel is open, the game receives no gamepad, keyboard or mouse input, and the mouse can be used on the panel. Input methods work when searching for quests or naming sets

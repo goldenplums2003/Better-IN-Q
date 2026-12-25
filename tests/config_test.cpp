@@ -224,38 +224,237 @@ int main()
         SetKeyStateForTest(nullptr);
     }
 
-    // 猫饭什么时候写：只在插件重开的那一轮
+    // 重开那一轮的闸门
     {
         FoodGate g;
-        CHECK(!g.Step(true, 0, false), "没用过插件：自己接任务读盘，不写猫饭");
-        CHECK(g.Step(true, 0, true), "勾了「正常进任务也吃」：自己接任务也写");
+        CHECK(!g.Step(true, 0), "没用过插件：自己接任务读盘，不归重开管");
         g.Arm();
-        CHECK(g.Step(true, 2, false), "插件重开：重置那次读盘照写");
-        CHECK(!g.Step(false, 3, false) && g.armed, "回据点、接任务途中：还上着膛");
-        CHECK(g.Step(true, 0, false), "出发进任务那次读盘：写");
-        CHECK(!g.Step(false, 0, false) && !g.armed, "读盘完：退膛");
-        CHECK(!g.Step(true, 0, false), "之后自己接任务：不写");
+        CHECK(g.Step(true, 2), "插件重开：重置那次读盘照写");
+        CHECK(!g.Step(false, 3) && g.armed, "回据点、接任务途中：还上着膛");
+        CHECK(g.Step(true, 0), "出发进任务那次读盘：写");
+        CHECK(!g.Step(false, 0) && !g.armed, "读盘完：退膛");
+        CHECK(!g.Step(true, 0), "之后自己接任务：不写");
         g.Arm();
         g.Disarm();
-        CHECK(!g.Step(true, 0, false), "重开失败退膛：之后的读盘不写");
+        CHECK(!g.Step(true, 0), "重开失败退膛：之后的读盘不写");
         g.Arm();
-        CHECK(!g.Step(false, 0, false) && g.armed, "只接任务不出发：流程走完但还没读盘，等玩家自己出发");
-        CHECK(g.Step(true, 0, false) && (g.Step(false, 0, false), !g.armed), "玩家出发那次写，之后退膛");
+        CHECK(!g.Step(false, 0) && g.armed, "只接任务不出发：流程走完但还没读盘，等玩家自己出发");
+        CHECK(g.Step(true, 0) && (g.Step(false, 0), !g.armed), "玩家出发那次写，之后退膛");
+    }
+
+    // 猫饭页「应用」的、套装里的、自己吃的，三样怎么算：照着游戏的样子一拍一拍走
+    {
+        struct Game {
+            MealControl c;
+            int meal[8] = {0, 0, 0, 0, 0, -1, -1, -1};   // 游戏里现在的
+            int applied[8] = {}, preset[8] = {};
+            bool hasApplied = false;
+            int food = 0, restart = 0;
+            bool base = true;
+            bool Tick(bool loading)                       // 返回插件这一拍写没写
+            {
+                const int* w = c.Step(loading, restart, base, meal, hasApplied ? applied : nullptr, food, food > 0 ? preset : nullptr);
+                if (c.restore) std::copy(c.restore, c.restore + 8, meal);
+                if (w) std::copy(w, w + 8, meal);
+                return w != nullptr;
+            }
+            void Set(const int* m) { std::copy(m, m + 8, meal); }
+            void Clear() { const int none[8] = {0, 0, 0, 0, 0, -1, -1, -1}; Set(none); }
+            void Idle(int n = 3) { while (n--) Tick(false); }
+            // 一次读盘：中途游戏清一次的话，由插件补回来；自己带着的饭游戏不会清
+            void Load(bool toBase)
+            {
+                const bool wrote = Tick(true);
+                base = toBase;
+                if (wrote) Clear();
+                Tick(true);
+                Tick(false);
+                Idle();
+            }
+            void Eat(const int* m) { Set(m); Idle(); }
+            void Depart() { Load(false); }
+            void Finish() { Clear(); base = true; Idle(1); Load(true); }   // 打完：先清空，再读盘回据点
+            void Apply(const int* m) { std::copy(m, m + 8, applied); hasApplied = true; c.Apply(restart); }
+            // 按重开键（直接重开）：food 是 RestartFood 定的
+            void Restart(int f, const int* p = nullptr)
+            {
+                food = f;
+                if (p) std::copy(p, p + 8, preset);
+                c.gate.Arm();
+                restart = 4;
+                Clear();
+                Idle(2);
+                Tick(true);
+                restart = 0;
+                base = false;
+                Tick(true);
+                Tick(false);
+                Idle();
+            }
+            bool Is(const int* m) const { return std::equal(meal, meal + 8, m); }
+            bool Hungry() const { return MealMemory::Empty(meal); }
+        };
+        const int A[8] = {5, 2, 3, 0, 0, 9, 32, 39}, B[8] = {5, 2, 0, 3, 0, 1, 2, 3}, X[8] = {5, 2, 3, 0, 3, 7, 8, -1}, S[8] = {3, 1, 0, 0, 0, 4, -1, -1};
+        {
+            Game g;
+            g.Idle();
+            g.Depart();
+            CHECK(g.Hungry(), "没应用猫饭：自己接任务什么都不写");
+            g.Finish();
+            g.Eat(X);
+            g.Depart();
+            CHECK(g.Is(X), "没应用猫饭：自己吃的照旧");
+        }
+        {
+            Game g;
+            g.Idle();
+            g.Apply(A);
+            g.Depart();
+            CHECK(g.Is(A), "应用 A 后正常进任务：吃的是 A");
+            g.Finish();
+            CHECK(g.Hungry(), "打完回据点：身上是空的，照样能在游戏里吃饭");
+            g.Load(true);
+            CHECK(g.Hungry(), "据点里换区域：也不留在身上");
+            g.Depart();
+            CHECK(g.Is(A), "下一个任务：还是 A");
+            g.Finish();
+            g.Eat(X);
+            g.Depart();
+            CHECK(g.Is(X), "在据点自己吃了 X：以自己吃的为准");
+            g.Restart(kFoodMine);
+            CHECK(g.c.turn.manual && g.Is(X), "套装没指定猫饭时重开：还是自己吃的 X");
+            g.Finish();
+            g.Depart();
+            CHECK(!g.c.turn.manual && g.Is(A), "X 那个任务打完，再下一个：回到应用的 A");
+        }
+        {
+            Game g;
+            g.Idle();
+            g.Apply(A);
+            g.Restart(2, S);
+            CHECK(g.Is(S), "套装里有猫饭，按重开键：吃套装的 S");
+            g.Finish();
+            g.Depart();
+            CHECK(g.Is(A), "之后正常进任务：吃应用的 A，与套装的无关");
+            g.Finish();
+            g.Eat(X);
+            g.Depart();
+            g.Restart(2, S);
+            CHECK(g.Is(S), "自己吃过 X 再按重开键：套装指定了猫饭，吃套装的 S");
+        }
+        {
+            Game g;
+            g.Idle();
+            g.Eat(X);
+            g.Apply(A);
+            g.Load(true);
+            CHECK(g.Is(X), "吃了 X 又应用 A，据点里换区域：身上还是 X");
+            g.Depart();
+            CHECK(g.Is(A), "后应用的算数：进任务吃 A");
+            g.Finish();
+            g.Apply(B);
+            g.Depart();
+            CHECK(g.Is(B), "换一份应用：下一个任务就是新的 B");
+            g.hasApplied = false;
+            g.Finish();
+            g.Depart();
+            CHECK(g.Hungry(), "取消应用：之后不再写");
+        }
+        {
+            Game g;
+            g.Idle();
+            g.Apply(A);
+            g.Depart();
+            g.Eat(X);
+            CHECK(g.c.turn.manual && g.Is(X), "任务里在营地吃了 X：认得出是自己吃的");
+            const int used[8] = {5, 2, 3, 0, 3, -1, 8, -1};
+            g.Set(used);
+            g.Idle();
+            g.Restart(kFoodMine);
+            CHECK(g.Is(X), "技能用掉一个再重开：写回完整的 X");
+        }
+        {
+            Game g;   // 原地换上套装的 S（写进身上、上膛），还没出发
+            g.Idle();
+            g.Apply(A);
+            g.food = 2;
+            std::copy(S, S + 8, g.preset);
+            g.Set(S);
+            g.c.turn.Placed(S);
+            g.c.gate.Arm();
+            g.Idle();
+            g.Load(true);
+            CHECK(g.Is(S), "在据点原地换上 S 再换区域：S 还在");
+            g.Depart();
+            CHECK(g.Is(S), "接着进任务：吃 S");
+            g.Finish();
+            g.Depart();
+            CHECK(g.Is(A), "再下一个任务：回到应用的 A");
+            // 任务里原地换上，打完回据点的那次读盘归它管，但不该留在身上
+            g.Set(S);
+            g.c.turn.Placed(S);
+            g.c.gate.Arm();
+            g.Finish();
+            CHECK(g.Hungry(), "任务里原地换上 S，打完回据点：不留在身上");
+            g.Depart();
+            CHECK(g.Is(A), "正常进任务：吃应用的 A");
+            // 原地换上之后又去猫饭页应用了 B，或者自己吃了 X
+            g.Finish();
+            g.Set(S);
+            g.c.turn.Placed(S);
+            g.c.gate.Arm();
+            g.Apply(B);
+            g.Depart();
+            CHECK(g.Is(B), "原地换上之后又应用 B：进任务吃 B");
+            g.Finish();
+            g.c.gate.Arm();
+            g.Eat(X);
+            g.Depart();
+            CHECK(g.Is(X), "只接了任务还没出发，自己吃了 X：吃 X");
+        }
+        {
+            Game g;
+            g.Idle();
+            g.Eat(X);
+            g.Depart();
+            g.Restart(kFoodCurrent);
+            CHECK(g.Is(X), "套装选「当前猫饭」：重开后还是自己吃的 X");
+            g.Finish();
+            g.Apply(A);
+            g.Load(true);
+            g.Restart(kFoodCurrent);
+            CHECK(g.Is(X), "应用 A 后在据点换区域，写上又撤掉的不算「当前猫饭」：还是 X");
+        }
+    }
+
+    // 配置：手柄按键的叫法、衣装修复；去掉的老选项还在文件里也不碍事
+    {
         Config c;
-        c.foodEveryQuest = true;
         const std::wstring p = L"out\\config_test_fe.ini";
         SaveConfig(p, c);
         Config r;
         std::string err;
         LoadConfig(p, r, err);
-        CHECK(r.foodEveryQuest, "「正常进任务也吃」存了能读回来");
-        CHECK(r.mantleFix, "衣装修复默认开着");
+        CHECK(r.mantleFix && !r.psPad, "默认：衣装修复开着，手柄按键按 Xbox 显示");
         c.mantleFix = false;
+        c.psPad = true;
+        c.quickBlackout = false;   // 面板上没有这项，只能在文件里改：面板存盘时不能冲掉
         SaveConfig(p, c);
         Config r2;
         LoadConfig(p, r2, err);
-        CHECK(!r2.mantleFix, "MantleFix=0 存了能读回来");
+        CHECK(!r2.mantleFix && r2.psPad, "MantleFix=0、GamepadButtons=ps 存了能读回来");
+        CHECK(r.quickBlackout && !r2.quickBlackout, "QuickBlackout：默认开，文件里关掉的存盘后还是关");
+        WriteFile8(p, "[General]\r\nFood=1\r\nFoodEveryQuest=1\r\nQuickReset=0\r\nLanguage=en\r\n[Food.1]\r\nHP=5\r\n");
+        Config r3;
+        CHECK(LoadConfig(p, r3, err) && r3.food == 1 && r3.language == "en" && !r3.psPad, "老配置里的 FoodEveryQuest、QuickReset：忽略，别的照读（%s）", err.c_str());
         ::DeleteFileW(p.c_str());
+
+        const unsigned all4 = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER | kPadLT | kPadRT;
+        CHECK(PadComboText(all4) == "LB+RB+LT+RT" && PadComboText(all4, true) == "L1+R1+L2+R2", "重开键：%s / %s",
+              PadComboText(all4).c_str(), PadComboText(all4, true).c_str());
+        const unsigned face = XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y;
+        CHECK(PadComboText(face) == "A+B+X+Y" && PadComboText(face, true) == "×+○+□+△", "四个面键：%s", PadComboText(face, true).c_str());
+        CHECK(PadComboText(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START, true) == "Share+Options", "视图键、菜单键：Share、Options");
     }
 
     // 当前猫饭：全套的猫饭一栏里选，配置里是 -1；记住玩家自己吃的那份

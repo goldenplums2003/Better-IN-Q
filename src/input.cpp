@@ -277,20 +277,22 @@ int ExtraFKeyHeld()
 
 void SetKeyStateForTest(short (*fn)(int)) { g_keyState = fn ? fn : RealKeyState; }
 
-std::string PadComboText(unsigned mask)
+std::string PadComboText(unsigned mask, bool ps)
 {
-    struct P { unsigned bit; const char* name; };
+    struct P { unsigned bit; const char *name, *ps; };
     static const P pads[] = {
-        {XINPUT_GAMEPAD_LEFT_SHOULDER, "LB"}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB"}, {kPadLT, "LT"}, {kPadRT, "RT"},
-        {XINPUT_GAMEPAD_A, "A"}, {XINPUT_GAMEPAD_B, "B"}, {XINPUT_GAMEPAD_X, "X"}, {XINPUT_GAMEPAD_Y, "Y"},
-        {XINPUT_GAMEPAD_BACK, "View"}, {XINPUT_GAMEPAD_START, "Menu"},
-        {XINPUT_GAMEPAD_LEFT_THUMB, "L3"}, {XINPUT_GAMEPAD_RIGHT_THUMB, "R3"},
-        {XINPUT_GAMEPAD_DPAD_UP, "Up"}, {XINPUT_GAMEPAD_DPAD_DOWN, "Down"},
-        {XINPUT_GAMEPAD_DPAD_LEFT, "Left"}, {XINPUT_GAMEPAD_DPAD_RIGHT, "Right"},
+        {XINPUT_GAMEPAD_LEFT_SHOULDER, "LB", "L1"}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB", "R1"},
+        {kPadLT, "LT", "L2"}, {kPadRT, "RT", "R2"},
+        {XINPUT_GAMEPAD_A, "A", "\u00D7"}, {XINPUT_GAMEPAD_B, "B", "\u25CB"},   // × ○ □ △
+        {XINPUT_GAMEPAD_X, "X", "\u25A1"}, {XINPUT_GAMEPAD_Y, "Y", "\u25B3"},
+        {XINPUT_GAMEPAD_BACK, "View", "Share"}, {XINPUT_GAMEPAD_START, "Menu", "Options"},
+        {XINPUT_GAMEPAD_LEFT_THUMB, "L3", "L3"}, {XINPUT_GAMEPAD_RIGHT_THUMB, "R3", "R3"},
+        {XINPUT_GAMEPAD_DPAD_UP, "Up", "Up"}, {XINPUT_GAMEPAD_DPAD_DOWN, "Down", "Down"},
+        {XINPUT_GAMEPAD_DPAD_LEFT, "Left", "Left"}, {XINPUT_GAMEPAD_DPAD_RIGHT, "Right", "Right"},
     };
     std::string s;
     for (const auto& p : pads)
-        if (mask & p.bit) s += (s.empty() ? "" : "+") + std::string(p.name);
+        if (mask & p.bit) s += (s.empty() ? "" : "+") + std::string(ps ? p.ps : p.name);
     return s;
 }
 

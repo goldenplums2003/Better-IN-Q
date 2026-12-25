@@ -72,10 +72,9 @@ std::string Render(const Config& c)
     o += kv("ActiveSet", c.activeSet, Tr("重开时套用的全套（下面 [Set.名字]），空 = 不套"));
     o += kv("Food", num(c.food), Tr("每次进任务都吃的猫饭（下面 [Food.编号]），0 = 不管"));
     o += kv("QuickBlackout", num(c.quickBlackout), Tr("缩短转场黑屏"));
-    o += kv("QuickReset", num(c.quickReset), Tr("快速重置（关掉重开会慢一点）"));
-    o += kv("FoodEveryQuest", num(c.foodEveryQuest), Tr("1 = 自己正常接任务也换成插件的猫饭，0 = 只有插件重开才换"));
     o += kv("PanelOpacity", num(c.panelOpacity), Tr("面板不透明度 30~100"));
     o += kv("Language", c.language, Tr("界面语言 Language / 言語: zh = 中文, en = English, ja = 日本語"));
+    o += kv("GamepadButtons", c.psPad ? "ps" : "xbox", Tr("面板里手柄按键的叫法：xbox 或 ps"));
     if (!c.foods.empty()) {
         std::string order;
         for (int id : c.FoodIds()) order += (order.empty() ? "" : ",") + num(id);
@@ -216,13 +215,12 @@ bool LoadConfig(const std::wstring& path, Config& cfg, std::string& err)
             else if (k == "ActiveSet") cfg.activeSet = v;
             else if (k == "Food") cfg.food = n < 0 ? 0 : n;   // 「当前猫饭」只在全套里选，全局不认
             else if (k == "QuickBlackout") cfg.quickBlackout = Bool(v);
-            else if (k == "QuickReset") cfg.quickReset = Bool(v);
             else if (k == "LogFileLoads") cfg.logFileLoads = Bool(v);
             else if (k == "MantleFix") cfg.mantleFix = Bool(v);
             else if (k == "AudioDiag") cfg.audioDiag = Bool(v);
-            else if (k == "FoodEveryQuest") cfg.foodEveryQuest = Bool(v);
             else if (k == "PanelOpacity") cfg.panelOpacity = n < 30 ? 30 : (n > 100 ? 100 : n);
             else if (k == "Language") cfg.language = LangCode(LangFromCode(v));
+            else if (k == "GamepadButtons") cfg.psPad = v == "ps" || v == "PS";
             else if (k == "Debug") cfg.debug = n;
             else if (k == "FoodOrder") {
                 for (std::size_t p = 0; p <= v.size();) {

@@ -37,8 +37,6 @@ using namespace game;
 using hook::Ctx;
 
 bool g_ready = false;
-bool g_quickResetKnown = false;   // 快速重置那个立即数认得（原值 4），可以随时开关
-bool g_wantQuickReset = true;     // 面板里的开关
 int g_restartCount = 0;           // 这次开游戏插件重开了几次（诊断日志用）
 bool g_wasLoading = false;
 
@@ -480,18 +478,8 @@ bool Install(const Config& cfg, std::string& report)
         }
     }
 
-    // 缩短转场黑屏 / 快速重置
-    // 快速重置：认得那个立即数（原值 4）才管。开关在面板里随时生效（ApplyOptions 记下想要的，
-    // 不在重开途中就马上改，在的话 Tick 里等这次重开走完再改）
-    if (core) {
-        std::uint32_t cur = 0;
-        if (Readable(kQuickReset, 4)) std::memcpy(&cur, reinterpret_cast<const void*>(kQuickReset), 4);
-        g_quickResetKnown = cur == 4;
-        if (!g_quickResetKnown) {
-            Log("补丁：快速重置未修改，当前值与原值不符（%s）", Hex(kQuickReset, 4).c_str());
-            if (cfg.quickReset) report += Tr("·快速重置未修改，原值不匹配\n");
-        }
-    }
+    // 快速重置（一直开）、缩短转场黑屏
+    if (core) PatchValue<std::uint32_t>(kQuickReset, 4, 5, Tr("快速重置"), report);
     if (cfg.quickBlackout) {
         PatchValue<float>(kBlackOut1, 1.4f, 0.1f, Tr("转场黑屏1"), report);
         PatchValue<float>(kBlackOut2, 0.5f, 0.1f, Tr("转场黑屏2"), report);
@@ -500,22 +488,6 @@ bool Install(const Config& cfg, std::string& report)
     ApplyOptions(cfg);
     g_ready = core;
     return core;
-}
-
-// 快速重置的开关：把代码里那个立即数改成想要的（开 = 5，关 = 4）。重开走到一半时不改，等走完再改
-void SyncQuickReset()
-{
-    if (!g_quickResetKnown || g.restart != 0) return;
-    const std::uint32_t want = g_wantQuickReset ? 5 : 4;
-    std::uint32_t cur = 0;
-    std::memcpy(&cur, reinterpret_cast<const void*>(kQuickReset), 4);
-    if (cur == want) return;
-    if (cur != 4 && cur != 5) {   // 别的模组改成了别的值：不再管它
-        g_quickResetKnown = false;
-        Log("快速重置：值已被修改为 %u，停止管理", cur);
-        return;
-    }
-    if (hook::WriteMem(kQuickReset, &want, 4)) Log("快速重置：%s", g_wantQuickReset ? Tr("开") : Tr("关"));
 }
 
 // 诊断：游戏这会儿占的内存、开着的句柄。重开多次后音效变差 / 消失，看是不是每重开一次就漏掉一些
@@ -531,10 +503,9 @@ void LogUsage(const char* when)
     // 窗口对象（窗口、钩子、输入法上下文……，每个进程最多一万个）：开面板时建临时窗口报过「用光了」，盯着看它涨不涨。
     // GetGuiResources：1 = 现在的窗口对象数，4 = 最多到过多少，0 = GDI 对象数
     const HANDLE me = ::GetCurrentProcess();
-    Log("%s：内存 %llu MB，句柄 %lu，窗口对象 %lu（峰值 %lu），GDI %lu；已重开 %d 次，%s，快速重置%s", when,
+    Log("%s：内存 %llu MB，句柄 %lu，窗口对象 %lu（峰值 %lu），GDI %lu；已重开 %d 次，%s", when,
         (unsigned long long)(pm.PrivateUsage >> 20), handles, (unsigned long)::GetGuiResources(me, 1),
-        (unsigned long)::GetGuiResources(me, 4), (unsigned long)::GetGuiResources(me, 0), g_restartCount, mode,
-        g_wantQuickReset ? Tr("开") : Tr("关"));
+        (unsigned long)::GetGuiResources(me, 4), (unsigned long)::GetGuiResources(me, 0), g_restartCount, mode);
 }
 
 // ---------------------------------------------------------------------------
@@ -572,8 +543,7 @@ void LogRestartMoment(bool resetOnly)
     }
     const char* mode = resetOnly ? Tr("只重置回据点") : (g.optAcceptOnly ? Tr("只接任务") : (g.optReset ? Tr("回据点再接") : Tr("直接重开")));
     const long long since = g_loadDoneAt ? (long long)((::GetTickCount64() - g_loadDoneAt) / 1000) : -1;
-    Log("重开：第 %d 次，距上次读盘 %lld 秒，场景 %d，柜台 %d，%s，%s，快速重置%s", g_restartCount, since, st, ui, vit, mode,
-        g_wantQuickReset ? Tr("开") : Tr("关"));
+    Log("重开：第 %d 次，距上次读盘 %lld 秒，场景 %d，柜台 %d，%s，%s", g_restartCount, since, st, ui, vit, mode);
 }
 
 struct ThreadCpu {
@@ -752,7 +722,7 @@ void ThreadProfileTick(bool loading)
 //     收掉衣装或衣装的效果（耐冰衣装就是免冰异常的），跳过之后效果可能一直留着
 //     → MantleTick：每次被调都记谁调的、rsi、跳没跳过；配置 MantleFix=0 可以关掉修复做对照
 //  2. 直接重开不回据点、快速重置跳过收尾：上一把身上的状态（衣装效果、临时的耐性）没被复位，带进下一把
-//     → 「重开时」那一行已经记了；对照：改「重置后回据点再接」、关快速重置
+//     → 「重开时」那一行已经记了；对照：改「重置后回据点再接」
 //  3. 插件写进去的东西：换上的装备套装带冰耐性 / 异常状态耐性；猫饭的属性耐性
 //     → LogQuestEntry：每次读盘完记任务、地图、插件最近换的套装、游戏里的猫饭
 // ---------------------------------------------------------------------------
@@ -815,6 +785,8 @@ void LogQuestEntry()
         stage, g_lastEquipSet, g_lastItemSet, meal, g_mantleFixOn ? Tr("开") : Tr("关"));
 }
 
+int RestartFood(const Config& cfg);   // 重开时吃什么，见下面
+
 void ApplyOptions(const Config& cfg)
 {
     g.optReset = cfg.reset ? 1 : 0;
@@ -825,9 +797,7 @@ void ApplyOptions(const Config& cfg)
     const LoadoutSet* s = cfg.activeSet.empty() ? nullptr : cfg.FindSet(cfg.activeSet);
     g.questId = (std::uint32_t)cfg.questId;   // 0 = 用上一次的任务（QuestLoad 里会去读）
     if (s && s->quest > 100 && s->quest <= 67809) g.questId = (std::uint32_t)s->quest;   // 和 QuestLoad 认的范围一致
-    g.food = cfg.EffectiveFood();
-    g_wantQuickReset = cfg.quickReset;
-    SyncQuickReset();
+    g.food = RestartFood(cfg);
 }
 
 // ---------------------------------------------------------------------------
@@ -971,8 +941,7 @@ ULONGLONG g_restartAskedAt = 0;   // 按下重开的时刻（道具等钩子定�
 bool g_pendingLink = false;
 bool g_hasPendingLink = false;
 int g_savedRadial = -1;   // CT 的 wassetting：套道具前「联动快捷栏」原来的值
-FoodGate g_foodGate;      // 读盘时写不写猫饭：只在插件重开的那一轮写（见 foodgate.h）
-MealMemory g_meal;        // 「当前猫饭」（见 foodgate.h）
+MealControl g_meals;      // 什么时候往游戏里写哪份猫饭（见 foodgate.h）
 int g_mealRaw[8] = {};    // 上一拍游戏里的那 8 个数（有变化才写日志）
 bool g_mealRawOk = false;
 int g_mealLogs = 0;
@@ -1062,11 +1031,27 @@ bool PresetMeal(const Config& cfg, int id, int* v)
     return true;
 }
 
-// 把猫饭结构写成预设。成功返回 true。
+// 把猫饭结构原地写成预设。成功返回 true。
 bool WriteFood(const Config& cfg, int id)
 {
     int v[8];
-    return PresetMeal(cfg, id, v) && WriteMeal(v);
+    if (!PresetMeal(cfg, id, v) || !WriteMeal(v)) return false;
+    g_meals.turn.Placed(v);
+    return true;
+}
+
+// 重开时吃什么：套装里指定了用套装的；没指定用猫饭页「应用」的，但应用之后又自己吃过，就写回自己吃的
+int RestartFood(const Config& cfg)
+{
+    const LoadoutSet* s = cfg.activeSet.empty() ? nullptr : cfg.FindSet(cfg.activeSet);
+    if (s && s->food) return s->food;
+    return cfg.food > 0 && g_meals.turn.manual ? kFoodMine : cfg.food;
+}
+
+void FoodApplied(const Config& cfg)
+{
+    g_meals.Apply(g.restart);
+    Log("猫饭：已应用 %d 号", cfg.food);
 }
 
 // ---- 读盘时写猫饭的快线 ----
@@ -1127,12 +1112,11 @@ void WatchVitals()
     Log("玩家：体力上限 %.0f，当前 %.0f", maxHp, hp);
 }
 
-// 每拍看一眼游戏里的猫饭：有饭就记下（「当前猫饭」）。游戏里的数一变就写一行日志，
+// 每拍看一眼游戏里的猫饭，读不到返回 false。游戏里的数一变就写一行日志，
 // 好对着日志看游戏什么时候给、什么时候清（只记像猫饭的数，最多 300 行）
-void WatchMeal(bool loading)
+bool WatchMeal(bool loading, int* now)
 {
-    int now[8];
-    if (!ReadMeal(now)) return;
+    if (!ReadMeal(now)) return false;
     static int s_slot = -1;
     if (const int slot = g_mealSlot; slot != s_slot) {
         Log("猫饭：本机玩家在名册第 %d 格", slot);
@@ -1146,9 +1130,34 @@ void WatchMeal(bool loading)
     }
     std::copy(now, now + 8, g_mealRaw);
     g_mealRawOk = ok;
-    if (g_meal.Observe(now, loading)) Log("猫饭：已记录当前猫饭");
+    return true;
 }
 
+// 这一拍的猫饭：该写什么由 MealControl 定（见 foodgate.h）
+void MealTick(const Config& cfg, bool loading)
+{
+    int now[8], applied[8], preset[8];
+    const bool seen = WatchMeal(loading, now);
+    const std::uintptr_t q = P(pQuest);
+    const bool atBase = q && Rd<std::uint32_t>(q + 0x38) == 1;
+    const int food = g.food;
+    const int* want = g_meals.Step(loading, g.restart, atBase, seen ? now : nullptr,
+                                   PresetMeal(cfg, cfg.food, applied) ? applied : nullptr, food,
+                                   PresetMeal(cfg, food, preset) ? preset : nullptr);
+    if (g_meals.restore && WriteMeal(g_meals.restore)) Log("猫饭：读盘后位于据点，已恢复为读盘前的状态");
+    if (g_meals.remembered) Log("猫饭：已记录当前猫饭");
+    if (g_meals.ate) Log("猫饭：检测到游戏内用餐，以此为准");
+    if (g_meals.wroteApplied) Log("猫饭：正常读盘，写入已应用的 %d 号", cfg.food);
+    if (g_meals.keptOwn) Log("猫饭：正常读盘，保留现有猫饭，未写入 %d 号", cfg.food);
+    if (want) WriteMeal(want);
+    SetFastMeal(want);   // 两拍之间由快线盯着（见 FastMealThread）
+    static int s_fixes = 0;
+    const int fixes = g_fastFixes.load();
+    if (fixes != s_fixes) {
+        Log("猫饭：加载期间被清零 %d 次，已重写", fixes - s_fixes);
+        s_fixes = fixes;
+    }
+}
 
 // 面板里「原地换上」：不管选的什么任务，原地套用这一套的装备、道具、猫饭
 void ApplySetInPlace(const Config& cfg, const std::string& name)
@@ -1160,7 +1169,7 @@ void ApplySetInPlace(const Config& cfg, const std::string& name)
     g_reqAt = ::GetTickCount64();
     QueueSet(*set);
     if (g.food > 0 && WriteFood(cfg, (int)g.food)) Log("猫饭：原地写入 %d 号", (int)g.food);
-    g_foodGate.Arm();   // 换完接着进任务：那次读盘也按这套的猫饭来
+    g_meals.gate.Arm();   // 换完接着进任务：那次读盘也按这套的猫饭来
     Say(Str::ChatApplied, name);
 }
 
@@ -1186,16 +1195,17 @@ void RequestRestart(const Config& cfg, bool resetOnly)
     if (set) QueueSet(*set);
     if (cfg.EffectiveQuest() == kQuestNone) {   // 任务选「无」：不重开
         // 不读盘，猫饭只能原地写（重开的话在进任务的读盘里写；重开不成就不动玩家自己吃的饭）
+        if (g.food == kFoodMine && !set) g.food = cfg.food;   // 套装和任务都没有，按键只为这份猫饭：就换成它
         const bool food = g.food > 0 && WriteFood(cfg, (int)g.food);
         if (food) Log("猫饭：原地写入 %d 号", (int)g.food);
-        g_foodGate.Arm();   // 原地换装后接着进任务：那次读盘也按插件的猫饭来
+        g_meals.gate.Arm();   // 原地换装后接着进任务：那次读盘也按插件的猫饭来
         if (set) Say(Str::ChatApplied, set->name);
         else if (food) Say(Str::ChatAppliedFood, cfg.FoodName((int)g.food));
         else Say(Str::ChatNothing);
         return;
     }
-    if (g.food == kFoodCurrent && !g_meal.has) Log("猫饭：当前猫饭未记录，跳过写入");
-    g_foodGate.Arm();
+    if (g.food == kFoodCurrent && !g_meals.memory.has) Log("猫饭：当前猫饭未记录，跳过写入");
+    g_meals.gate.Arm();
     g.restart = 1;
 }
 
@@ -1254,7 +1264,6 @@ void EarTick(bool loading)
 void Tick(const Config& cfg)
 {
     TraceTick();
-    SyncQuickReset();   // 开关是在重开途中改的：这次重开走完了再改
     const std::uintptr_t uib = P(pUiBase);
     if (!uib) return;
     const std::uintptr_t pui = P(uib + 0x278);
@@ -1276,14 +1285,14 @@ void Tick(const Config& cfg)
     const int restartBefore = g.restart;
     const std::uint32_t m = (std::uint32_t)::InterlockedExchange(reinterpret_cast<volatile LONG*>(&g.message), 0);
     if (m) {
-        if (m & kMsgDone) g_foodGate.Disarm();
+        if (m & kMsgDone) g_meals.gate.Disarm();
         if (m & kMsgEquip) Say(Str::ChatBadEquip);
         if (m & kMsgQuest) {
             Say(Str::ChatNoQuest);
             // 接不上任务就没有那次读盘：套装照样换了，猫饭也原地换上
             if (g.food > 0 && WriteFood(cfg, (int)g.food)) Log("猫饭：接任务失败，原地写入 %d 号", (int)g.food);
         }
-        if (m & (kMsgQuest | kMsgCant | kMsgNoQuest)) g_foodGate.Disarm();   // 重开没成：之后的读盘不归插件管
+        if (m & (kMsgQuest | kMsgCant | kMsgNoQuest)) g_meals.gate.Disarm();   // 重开没成：之后的读盘不归插件管
         if (m & kMsgCant) {
             Say(Str::ChatCant);
             g_pendingSetItem = 0;   // 道具是为这次重开排的：重开不了就别套
@@ -1329,7 +1338,6 @@ void Tick(const Config& cfg)
         }
     }
 
-    // 猫饭：读盘期间一直写成预设（进任务时游戏按它给饭的效果）
     const bool loading = pload && Rd<std::uint32_t>(pload + 0x1D04) != 0;
     if (g_wasLoading && !loading) {
         LogUsage(Tr("读盘完"));
@@ -1344,26 +1352,7 @@ void Tick(const Config& cfg)
     ThreadProfileTick(loading);
     MantleTick();
     SiteTick();
-    WatchMeal(loading);   // 先看再写：刚开始读盘的这一拍，游戏里还是玩家自己那份
-    {
-        int want[8];
-        bool have = false;
-        if (g_foodGate.Step(loading, g.restart, cfg.foodEveryQuest)) {
-            if (g.food > 0) have = PresetMeal(cfg, (int)g.food, want);
-            else if (g.food == kFoodCurrent && g_meal.has) {   // 当前猫饭：原样写回去
-                std::copy(g_meal.v, g_meal.v + 8, want);
-                have = true;
-            }
-        }
-        if (have) WriteMeal(want);
-        SetFastMeal(have ? want : nullptr);   // 两拍之间由快线盯着（见 FastMealThread）
-        static int s_fixes = 0;
-        const int fixes = g_fastFixes.load();
-        if (fixes != s_fixes) {
-            Log("猫饭：加载期间被清零 %d 次，已重写", fixes - s_fixes);
-            s_fixes = fixes;
-        }
-    }
+    MealTick(cfg, loading);
     WatchVitals();
 
     // 看门狗：重开流程卡在某一步太久（读盘不算）就复位。比如营地接任务时游戏弹「已超出当前人数」
@@ -1381,7 +1370,7 @@ void Tick(const Config& cfg)
             LogSiteDiag(Tr("重开卡住"));
             g.restart = 0;
             g.resetOnly = 0;
-            g_foodGate.Disarm();
+            g_meals.gate.Disarm();
             g_pendingSetItem = 0;
             g_hasPendingLink = false;
             Say(Str::ChatResetFail);

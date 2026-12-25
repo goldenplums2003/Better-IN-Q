@@ -36,7 +36,8 @@ int ExtraFKeyHeld();
 // 测试用：换掉查按键状态的函数（默认 GetAsyncKeyState）
 void SetKeyStateForTest(short (*fn)(int));
 // 一组键 → 快捷键写法（ParseHotkey 认得的），比如 LB+RB+LT+RT、Ctrl+F5
-std::string PadComboText(unsigned mask);
+// ps = 按 PlayStation 的叫法写（L1、×、Share……），只用来显示，配置里一直存 Xbox 的
+std::string PadComboText(unsigned mask, bool ps = false);
 std::string KeyComboText(const std::vector<int>& vks);
 // 同上，但不适合当快捷键时返回空串，why 里是原因（手柄单键、字母键不带修饰键……）
 std::string PadComboSpec(unsigned mask, std::string& why);
