@@ -62,6 +62,8 @@ if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then
     g++ $COMMON -Isrc -o out/kbm_test.exe tests/kbm_test.cpp src/kbmfilter.cpp src/hook.cpp src/log.cpp -ldxguid
     g++ $COMMON -Isrc -o out/filelog_test.exe tests/filelog_test.cpp src/filelog.cpp src/hook.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/earfix_test.exe tests/earfix_test.cpp
+    # 这个测试要占用游戏的地址 0x140000000，自己得挪开
+    g++ $COMMON -Wl,--image-base,0x200000000 -o out/itemgate_test.exe tests/itemgate_test.cpp src/hook.cpp src/gamedata.cpp src/config.cpp src/input.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/updater_test.exe tests/updater_test.cpp src/updater.cpp src/log.cpp -lwinhttp -lbcrypt
     g++ $COMMON -Isrc -o out/akmeter_test.exe tests/akmeter_test.cpp src/akmeter.cpp src/hook.cpp src/log.cpp
     g++ $COMMON -Isrc -o out/audiodiag_test.exe tests/audiodiag_test.cpp src/audiodiag.cpp src/akmeter.cpp src/envinfo.cpp src/hook.cpp src/log.cpp -lole32
@@ -89,6 +91,7 @@ if [ "$WHAT" = "test" ] || [ "$WHAT" = "all" ]; then
     ./out/audiodiag_test.exe
     ./out/akmeter_test.exe
     ./out/earfix_test.exe
+    ./out/itemgate_test.exe
     ./out/updater_test.exe
     ./out/overlay_test.exe "$(cygpath -w "$PWD/out")"
     ./out/overlay_dx12_test.exe "$(cygpath -w "$PWD/out")"

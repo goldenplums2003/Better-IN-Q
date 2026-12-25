@@ -10,6 +10,7 @@
 
 #include "earfix.h"
 #include "foodgate.h"
+#include "itemgate.h"
 #include "gamedata.h"
 #include "game.h"
 #include "hook.h"
@@ -53,6 +54,8 @@ volatile LONG64 g_mantleCalls = 0, g_mantleSkips = 0;   // 衣装修复那个函
 volatile std::uint64_t g_mantleCaller = 0, g_mantleObj = 0, g_mantleRsi = 0;
 bool g_mantleFixOn = false;
 int g_lastEquipSet = 0, g_lastItemSet = 0;   // 最近一次插件换上的装备 / 道具套装（编号，诊断用）
+int g_itemCheck = 0;                         // 重开时套的道具套装在哪一格，进任务后核对一次道具袋（诊断用）
+ItemGate g_itemGate;                         // 重开时什么时候套道具套装（见 itemgate.h）
 
 // kMsgDone：重开流程到此结束、不会再接任务（不提示，只让猫饭的闸门退膛）
 enum MsgBit : std::uint32_t { kMsgEquip = 1, kMsgQuest = 2, kMsgCant = 4, kMsgWindow = 8, kMsgNoQuest = 16, kMsgDone = 32 };
@@ -244,6 +247,14 @@ void OnApplyResetAndEquip(Ctx* c)
 //    restart==3 → 接任务（任务 ID 无效就用上一次的）
 //    restart==4 → 出发
 // ---------------------------------------------------------------------------
+// 套道具套装的界面命令还排着，游戏没执行（执行完那一格和总条数都会清零）
+bool ItemCmdQueued()
+{
+    const std::uintptr_t uib = P(pUiBase);
+    return uib && Rd<std::uint64_t>(uib + 0x8F60) != 0 && Rd<std::uint64_t>(uib + 0x4F60) == kItemLoadoutCmd &&
+           Rd<std::uint64_t>(uib + 0x4F98) == uib + 0x4F60;
+}
+
 void Stop(Ctx* c, std::uintptr_t rax)
 {
     Msg(kMsgQuest);
@@ -288,6 +299,8 @@ void OnQuestLoad(Ctx* c)
         else if (st == 0xD) { if (Rd<std::uint32_t>(pb + 0x10F0) != 3) return; } // 调查：同上
         else return;
     }
+    // 旧任务已经退完，道具套装这时候套才留得住：套上之前先不接任务（见 itemgate.h）
+    if (g_itemGate.Hold(::GetTickCount64(), ItemCmdQueued())) return;
     // checkaccept
     const bool acceptOnly = g.optAcceptOnly == 1;
     g.restart = acceptOnly ? 0 : 4;
@@ -767,6 +780,31 @@ void MantleTick()
 
 bool ReadMeal(int* v);   // 定义在下面猫饭那段
 
+// 重开套了道具套装的，进任务后核对一次：套装里的道具在不在道具袋里
+//（道具箱里不够时数量会少，不算错；两边都是每格 10 字节，+0 道具、+4 数量）
+void LogItemCheck()
+{
+    const int st = g_itemCheck;
+    g_itemCheck = 0;
+    const std::uintptr_t slot = SaveSlot();
+    if (st < 1 || !slot) return;
+    const std::uintptr_t want = slot + std::uintptr_t(st) * 0x768, bag = slot + 0x38088;
+    if (!Readable(want, 24 * 0x10) || !Readable(bag, 24 * 0x10)) return;
+    int kinds = 0, found = 0, full = 0;
+    for (int i = 0; i < 24; ++i) {
+        const auto id = Rd<std::uint32_t>(want + i * 0x10), num = Rd<std::uint32_t>(want + i * 0x10 + 4);
+        if (id == 0) continue;
+        ++kinds;
+        for (int j = 0; j < 24; ++j) {
+            if (Rd<std::uint32_t>(bag + j * 0x10) != id) continue;
+            ++found;
+            if (Rd<std::uint32_t>(bag + j * 0x10 + 4) == num) ++full;
+            break;
+        }
+    }
+    Log("道具套装：进入任务后核对，套装共 %d 种道具，道具袋中有 %d 种，数量一致 %d 种", kinds, found, full);
+}
+
 void LogQuestEntry()
 {
     const std::uintptr_t q = P(pQuest);
@@ -783,6 +821,7 @@ void LogQuestEntry()
                       gamedata::FoodSkillNameOf(m[5]), gamedata::FoodSkillNameOf(m[6]), gamedata::FoodSkillNameOf(m[7]));
     Log("进入场景：场景 %d，任务 %lld，地图 %d，装备套装 %d，道具套装 %d，猫饭 %s，衣装修复%s", scene, qid,
         stage, g_lastEquipSet, g_lastItemSet, meal, g_mantleFixOn ? Tr("开") : Tr("关"));
+    if (scene == 2) LogItemCheck();
 }
 
 int RestartFood(const Config& cfg);   // 重开时吃什么，见下面
@@ -937,7 +976,6 @@ int ResolveItem(const std::string& s)
 // ---------------------------------------------------------------------------
 namespace {
 int g_pendingSetItem = 0;
-ULONGLONG g_restartAskedAt = 0;   // 按下重开的时刻（道具等钩子定下能不能重开，最多等这么久，见 Tick）
 bool g_pendingLink = false;
 bool g_hasPendingLink = false;
 int g_savedRadial = -1;   // CT 的 wassetting：套道具前「联动快捷栏」原来的值
@@ -978,7 +1016,7 @@ void TraceTick()
 }
 
 // 把一套全套里的装备/道具/猫饭排进待办。装备由 ApplyResetAndEquip 钩子在游戏线程里换，
-// 道具由下一次 Tick 发 UI 命令，猫饭在下次读盘时写。任务不在这里定：重开时 ApplyOptions 按当前全套定
+// 道具由 Tick 发 UI 命令（重开的话等旧任务退完，见 itemgate.h），猫饭在下次读盘时写。任务不在这里定：重开时 ApplyOptions 按当前全套定
 //（原地换上的是别的全套时，它的任务不该留到下一次重开）
 void QueueSet(const LoadoutSet& s)
 {
@@ -1178,8 +1216,7 @@ void RequestRestart(const Config& cfg, bool resetOnly)
     if (!g_ready) { Say(Str::NotReady); return; }
     if (g.restart != 0) return;
     g_traceUntil = ::GetTickCount64() + kTraceMs;
-    g_restartAskedAt = ::GetTickCount64();
-    g_reqAt = g_restartAskedAt;
+    g_reqAt = ::GetTickCount64();
     ++g_restartCount;
     LogRestartMoment(resetOnly);
     g_tseen = TraceSeen();
@@ -1206,6 +1243,7 @@ void RequestRestart(const Config& cfg, bool resetOnly)
     }
     if (g.food == kFoodCurrent && !g_meals.memory.has) Log("猫饭：当前猫饭未记录，跳过写入");
     g_meals.gate.Arm();
+    if (g_pendingSetItem > 0) g_itemGate.Arm();
     g.restart = 1;
 }
 
@@ -1272,9 +1310,9 @@ void Tick(const Config& cfg)
     const std::uintptr_t piui = P(pui + 0x170);
     const std::uintptr_t slot = SaveSlot();
 
-    // 上一拍为套道具临时改的「联动快捷栏」，这一拍改回去。只动 1 个字节：
+    // 为套道具临时改的「联动快捷栏」，套完改回去。只动 1 个字节：
     // CT 按 4 字节读写这个奇数偏移，会把后面 3 个字节一起覆盖成 0。
-    if (g_savedRadial != -1 && slot) {
+    if (g_savedRadial != -1 && slot && !ItemCmdQueued()) {   // 游戏还没执行完套装命令就先别改
         Log("道具套装：联动快捷栏还原为 %d（还原前 %d）", g_savedRadial, Rd<std::uint8_t>(slot + 0x140415));
         Wr<std::uint8_t>(slot + 0x140415, (std::uint8_t)g_savedRadial);
         g_savedRadial = -1;
@@ -1296,6 +1334,7 @@ void Tick(const Config& cfg)
         if (m & kMsgCant) {
             Say(Str::ChatCant);
             g_pendingSetItem = 0;   // 道具是为这次重开排的：重开不了就别套
+            g_itemGate.Cancel();
             g_hasPendingLink = false;
         }
         if (m & kMsgWindow) Say(Str::ChatWindow);
@@ -1303,10 +1342,8 @@ void Tick(const Config& cfg)
     }
 
     // 道具套装（通过 UI 命令让游戏自己套用）
-    // 刚按下重开、钩子还没判断能不能重开（restart 还是 1）时先不套：可能马上就是「现在不能重开」。
-    // 钩子每帧都会走到，正常一两帧就定了；结算画面那条路 restart 会一直是 1，等半秒照常套
-    const bool undecided = restartBefore == 1 && ::GetTickCount64() - g_restartAskedAt < 500;
-    if (g_pendingSetItem > 0 && slot && piui && !undecided) {
+    // 重开时等旧任务退完再套：早了会被游戏写回的道具袋盖掉（见 itemgate.h），也可能马上就是「现在不能重开」
+    if (g_pendingSetItem > 0 && slot && piui && g_itemGate.MayApply(restartBefore != 0)) {
         const int n = g_pendingSetItem;                    // 显示编号（套用命令要它）
         g_pendingSetItem = 0;
         const int st = ItemStoreOfDisplay(slot, n);         // 数据真正在哪一格
@@ -1331,11 +1368,15 @@ void Tick(const Config& cfg)
             Wr<std::uint64_t>(uib + 0x5018, uib + 0x4FE0);
             Wr<std::uint64_t>(uib + 0x8F60, 1);
             g_lastItemSet = n;
+            g_itemCheck = restartBefore != 0 ? st : 0;
             Log("道具套装：已套用第 %d 号（联动快捷栏 %d，原值 %d）", n, g_savedRadial == -1 ? -1 : (g_pendingLink ? 1 : 2),
                 g_savedRadial);
+            const std::uintptr_t q = P(pQuest);
+            Log("道具套装：套用时重开步骤 %d，场景 %d", restartBefore, q ? (int)Rd<std::uint32_t>(q + 0x38) : -1);
         } else {
             Say(Str::ChatItemEmpty, n);
         }
+        g_itemGate.Applied(valid != 0);
     }
 
     const bool loading = pload && Rd<std::uint32_t>(pload + 0x1D04) != 0;
@@ -1371,6 +1412,7 @@ void Tick(const Config& cfg)
             g.restart = 0;
             g.resetOnly = 0;
             g_meals.gate.Disarm();
+            g_itemGate.Cancel();
             g_pendingSetItem = 0;
             g_hasPendingLink = false;
             Say(Str::ChatResetFail);

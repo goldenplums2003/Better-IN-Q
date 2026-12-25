@@ -493,6 +493,12 @@ X("猫饭：接任务失败，原地写入 %d 号",
 X("道具套装：已套用第 %d 号（联动快捷栏 %d，原值 %d）",
   "Item loadouts: applied number %d (radial menu link %d, original %d)",
   "アイテムマイセット：%d 番を適用（ショートカット連動 %d、元の値 %d）")
+X("道具套装：套用时重开步骤 %d，场景 %d",
+  "Item loadouts: restart step %d, scene %d",
+  "アイテムマイセット：リスタート手順 %d、シーン %d")
+X("道具套装：进入任务后核对，套装共 %d 种道具，道具袋中有 %d 种，数量一致 %d 种",
+  "Item loadouts: check after entering the quest: %d kinds in the loadout, %d in the pouch, %d with matching amounts",
+  "アイテムマイセット：クエスト開始後の確認、マイセット %d 種、ポーチ内 %d 種、個数一致 %d 種")
 X("读盘完",
   "After loading",
   "ロード完了")
