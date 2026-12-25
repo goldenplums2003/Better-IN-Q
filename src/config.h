@@ -15,7 +15,7 @@ struct FoodPreset {
     int skill[3] = {-1, -1, -1};
 };
 
-// 任务选「无」：按重开快捷键时不重开，原地套用装备、道具、猫饭
+// 任务选「原地换装」：按重开快捷键时不重开，原地套用装备、道具、猫饭
 constexpr int kQuestNone = -1;
 // 全套里猫饭选「当前猫饭」：不指定预设，重开后把玩家自己吃的那份写回去
 constexpr int kFoodCurrent = -1;

@@ -17,7 +17,7 @@ Better-IN-Q only improves the interface, fixes bugs and refines the experience. 
 ## Features
 
 - Restart the current quest with one hotkey (gamepad LB+RB+LT+RT by default): restart directly, return to base and then accept, or accept only
-- Apply a full set on restart: equipment loadout, item loadout, meal and quest. With the quest set to "None", the gear is applied in place without restarting
+- Apply a full set on restart: equipment loadout, item loadout, meal and quest. With the quest set to "Change gear", the gear is applied in place without restarting
 - A set can use "Current meal" to keep the meal you ate yourself after a restart
 - The meal applied on the Meals page is eaten on every quest. A meal eaten in the game takes priority. The meal of a set is only used on restart
 - A separate hotkey that only resets to base (not set by default)

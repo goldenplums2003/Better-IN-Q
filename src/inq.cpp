@@ -1193,7 +1193,7 @@ void RequestRestart(const Config& cfg, bool resetOnly)
     const LoadoutSet* set = cfg.activeSet.empty() ? nullptr : cfg.FindSet(cfg.activeSet);
     if (!cfg.activeSet.empty() && !set) Say(Str::ChatNoSet, cfg.activeSet);
     if (set) QueueSet(*set);
-    if (cfg.EffectiveQuest() == kQuestNone) {   // 任务选「无」：不重开
+    if (cfg.EffectiveQuest() == kQuestNone) {   // 任务选「原地换装」：不重开
         // 不读盘，猫饭只能原地写（重开的话在进任务的读盘里写；重开不成就不动玩家自己吃的饭）
         if (g.food == kFoodMine && !set) g.food = cfg.food;   // 套装和任务都没有，按键只为这份猫饭：就换成它
         const bool food = g.food > 0 && WriteFood(cfg, (int)g.food);

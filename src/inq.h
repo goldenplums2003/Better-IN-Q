@@ -38,7 +38,7 @@ void ReserveArena();
 bool Ready();
 
 // 重开（快捷键或面板）。会先套用 Active 那套全套配置。重开方式看配置里的 Reset / AcceptOnly。
-// 任务选的是「无」：不重开，只原地套用装备、道具、猫饭。
+// 任务选的是「原地换装」：不重开，只原地套用装备、道具、猫饭。
 // resetOnly：只重置回据点，不接任务、不套全套。
 void RequestRestart(const Config& cfg, bool resetOnly = false);
 // 面板里「原地换上」：不重开，原地套用这一套的装备、道具、猫饭

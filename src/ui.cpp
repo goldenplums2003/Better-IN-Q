@@ -63,6 +63,7 @@ bool g_openDelete = false;       // 测试用：下一帧直接弹出删除确�
 bool g_openLang = false;         // 测试用：下一帧直接弹出语言列表
 bool g_ps = false;               // 手柄按键按 PlayStation 的叫法显示（设置里选的）
 std::vector<ImRect> g_rowRects;   // 测试用：这一帧列表各行的位置
+ImRect g_clearRect;              // 测试用：这一帧快捷键格子上的清除按钮（没显示 = 空）
 int g_questTarget = -1;     // 给谁选任务：-1 = 全局，>=0 = cfg.sets[i]
 char g_search[96] = {};
 int g_scrollToSel = 0;      // 还要把选中的任务滚到视野里几帧（新建的列表头一帧还不知道自己多长，滚不过去）
@@ -71,7 +72,6 @@ bool g_questInit = true;      // 刚进「换任务」：只展开当前任务�
 bool g_sideFocusedLast = false;
 
 Page g_questFrom = kHome;   // 从哪一页进的「换任务」（返回时回那里）
-const char* const kNone = "—";   // 「不额外选择」：套装编辑页下拉的第一项，以及没选时显示的值
 bool g_popupLastFrame = false;   // 上一帧有没有开着的弹窗（下拉选项、删除确认）
 // 面板关掉时开着的弹窗不会自己关（ImGui 只在每帧里处理），重开后看不见却挡着鼠标和 B 键
 bool g_closePopups = false;
@@ -235,7 +235,7 @@ bool Focused() { return ImGui::IsItemFocused() && NavVisible(); }
 // ---------------------------------------------------------------------------
 //  线条图标（在 c 为中心、半边长 r 的方块里画）
 // ---------------------------------------------------------------------------
-enum Icon { kIcRefresh, kIcSearch, kIcShield, kIcBowl, kIcFlag, kIcGear, kIcBack, kIcPlus, kIcGlobe };
+enum Icon { kIcRefresh, kIcSearch, kIcShield, kIcBowl, kIcFlag, kIcGear, kIcBack, kIcPlus, kIcGlobe, kIcEdit, kIcGrip };
 
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col)
 {
@@ -295,6 +295,15 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col)
         dl->AddCircle(c, r * 0.82f, col, 28, t);
         dl->AddEllipse(c, ImVec2(r * 0.36f, r * 0.82f), col, 0.0f, 24, t);
         dl->AddLine(P(-0.82f, 0.0f), P(0.82f, 0.0f), col, t);
+        break;
+    case kIcEdit: {   // 铅笔
+        const ImVec2 pts[] = {P(-0.78f, 0.78f), P(-0.64f, 0.20f), P(0.32f, -0.76f), P(0.76f, -0.32f), P(-0.20f, 0.64f)};
+        dl->AddPolyline(pts, 5, col, ImDrawFlags_Closed, t);
+        dl->AddLine(P(0.06f, -0.50f), P(0.50f, -0.06f), col, t);
+        break;
+    }
+    case kIcGrip:     // 拖动把手：两列三行的点
+        for (int i = 0; i < 6; ++i) dl->AddCircleFilled(P(i % 2 ? 0.36f : -0.36f, (i / 2 - 1) * 0.72f), r * 0.17f, col, 12);
         break;
     }
 }
@@ -410,6 +419,69 @@ bool Row(const char* id, const char* left, const char* right, bool selected, flo
     return pressed;
 }
 
+// 正在用手柄移动焦点（不是键盘、鼠标）
+bool PadNav() { return NavVisible() && GImGui->NavInputSource == ImGuiInputSource_Gamepad; }
+
+// 套装 / 猫饭列表的一行：名字，下面小字概要，行尾拖动把手（手柄选中时换成上下挪的两个键）。
+// radio = 行首画单选圈，点一下就换成它；否则只在正在用的那行前面点个金点
+bool ListRow(const char* id, const char* title, const char* sub, bool selected, bool radio, bool grip, float w)
+{
+    const float h = 60 * S;
+    BeginCustom();
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_EnableNav);
+    EndCustom();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float cy = (a.y + b.y) * 0.5f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (selected) dl->AddRectFilled(a, b, IM_COL32(226, 194, 122, 30), 12 * S);
+    if (ImGui::IsItemHovered() || Focused()) dl->AddRectFilled(a, b, IM_COL32(237, 230, 214, 12), 12 * S);
+    if (Focused()) dl->AddRect(a, b, kGold, 12 * S, 0, 1.5f * S);
+    float x = a.x + 14 * S;
+    if (radio) {
+        const ImVec2 c(x + 9 * S, cy);
+        dl->AddCircle(c, 9 * S, selected ? kGold : kMuted, 24, 1.8f * S);
+        if (selected) dl->AddCircleFilled(c, 5 * S, kGold, 20);
+        x += 32 * S;
+    } else {
+        if (selected) dl->AddCircleFilled(ImVec2(x + 3 * S, cy), 3.5f * S, kGold);
+        x += 16 * S;
+    }
+    const float gripW = grip ? 42 * S : 8 * S;
+    if (grip && ImGui::IsItemFocused() && PadNav()) {
+        const float fs = szSmall * 0.84f, kx = b.x - 40 * S, r = 4 * S;
+        for (int k = 0; k < 2; ++k) {
+            const float y = cy + (k ? 10 : -10) * S, d = k ? r : -r;
+            const std::string key = PadComboText(k ? XINPUT_GAMEPAD_RIGHT_SHOULDER : XINPUT_GAMEPAD_LEFT_SHOULDER, g_ps);
+            dl->AddText(fBold, fs, ImVec2(std::floor(kx), std::floor(y - fs * 0.62f)), kGold, key.c_str());
+            const float tx = b.x - 13 * S;
+            dl->AddTriangleFilled(ImVec2(tx - r, y - d * 0.6f), ImVec2(tx + r, y - d * 0.6f), ImVec2(tx, y + d * 0.8f), kGold);
+        }
+    } else if (grip) {
+        DrawIcon(dl, kIcGrip, ImVec2(b.x - 20 * S, cy), 9 * S, ImGui::IsItemHovered() || ImGui::IsItemActive() ? kGold : kMuted);
+    }
+    dl->PushClipRect(a, ImVec2(b.x - gripW, b.y), true);
+    dl->AddText(fReg, szBody, ImVec2(x, std::floor(cy - szBody * 1.18f)), selected ? kGold : kText, title);
+    dl->AddText(fReg, szSmall, ImVec2(x, std::floor(cy + 4 * S)), kMuted, sub);
+    dl->PopClipRect();
+    return pressed;
+}
+
+// 只有图标的小按钮（列表行右边的「编辑」）
+bool IconButton(const char* id, Icon icon, float w, float h)
+{
+    BeginCustom();
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_EnableNav);
+    EndCustom();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(), c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+    const float r = std::fmin(w, h) * 0.5f - 2 * S;
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCircleFilled(c, r, hot ? kSoftHot : kSoft, 32);
+    if (Focused()) dl->AddCircle(c, r + 3 * S, kGold, 36, 2.0f * S);
+    DrawIcon(dl, icon, c, r * 0.46f, kGold);
+    return pressed;
+}
+
 // 开关行：左边文字（下面可带一行小字说明），右边开关
 bool ToggleRow(const char* id, const char* label, const char* note, bool* v)
 {
@@ -497,12 +569,18 @@ void PageHeader(const char* title, const char* sub, bool back)
     ImGui::Dummy(ImVec2(0, 10 * S));
 }
 
-// 选择弹窗：返回选中的下标（没选返回 -1）
-int PickPopup(const char* id, const std::vector<std::string>& items, int current, float minW = 320)
+// 选择弹窗：返回选中的下标（没选返回 -1）。head = 最上面一行小标题（选的是谁的）
+int PickPopup(const char* id, const std::vector<std::string>& items, int current, float minW = 320, const char* head = nullptr)
 {
     int picked = -1;
     ImGui::SetNextWindowSizeConstraints(ImVec2(minW * S, 0), ImVec2(420 * S, 460 * S));
     if (ImGui::BeginPopup(id)) {
+        if (head) {
+            ImGui::Dummy(ImVec2(0, 6 * S));
+            ImGui::Indent(10 * S);
+            Text(fReg, szSmall, kMuted, head);
+            ImGui::Unindent(10 * S);
+        }
         for (int i = 0; i < (int)items.size(); ++i) {
             ImGui::PushID(i);
             if (Row("it", items[i].c_str(), nullptr, i == current, 40 * S)) { picked = i; ImGui::CloseCurrentPopup(); }
@@ -552,7 +630,7 @@ void LangButton(Model& m)
 std::string QuestLabel(int id, const char* zeroText)
 {
     if (id == 0) return zeroText;
-    if (id == kQuestNone) return T(Str::None);
+    if (id == kQuestNone) return T(Str::InPlace);
     const QuestInfo* q = gamedata::FindQuest(id);
     return q ? gamedata::QuestName(*q) : TF(Str::QuestN, id);
 }
@@ -617,14 +695,30 @@ int ActiveSetIndex(const Config& c)
     return -1;
 }
 
+// 选某一套装的猫饭（主页「换猫饭」和套装编辑页共用）。先 OpenPopup("pick_fd")
+void PickSetFood(Model& m, LoadoutSet& s, const char* head = nullptr)
+{
+    const Config& c = *m.cfg;
+    std::vector<std::string> foods = {T(Str::NoChange), c.FoodName(kFoodCurrent)};
+    std::vector<int> ids = {0, kFoodCurrent};
+    int cur = s.food == kFoodCurrent ? 1 : 0;
+    for (int id : c.FoodIds()) {
+        foods.push_back(c.FoodName(id));
+        ids.push_back(id);
+        if (id == s.food) cur = (int)foods.size() - 1;
+    }
+    const int p = PickPopup("pick_fd", foods, cur, 320, head);
+    if (p >= 0) { s.food = ids[p]; m.reqSave = true; }
+}
+
 void PageHome(Model& m)
 {
     Config& c = *m.cfg;
     const float w = ImGui::GetContentRegionAvail().x;
     const int setIdx = ActiveSetIndex(c);
-    const LoadoutSet* set = setIdx >= 0 ? &c.sets[setIdx] : nullptr;
+    LoadoutSet* const set = setIdx >= 0 ? &c.sets[setIdx] : nullptr;
     const int quest = c.EffectiveQuest();
-    const bool inPlace = quest == kQuestNone;   // 任务选「无」：重开键 = 原地套用
+    const bool inPlace = quest == kQuestNone;   // 任务选「原地换装」：重开键 = 原地套用
 
     ImGui::Dummy(ImVec2(0, 4 * S));
     Text(fReg, szSmall, kMuted, T(Str::CurrentQuest));
@@ -667,7 +761,18 @@ void PageHome(Model& m)
     ImGui::SameLine(0, 0);
     if (RoundButton("##s", kIcShield, T(Str::ChangeSet), col)) Go(kSets);
     ImGui::SameLine(0, 0);
-    if (RoundButton("##f", kIcBowl, T(Str::ChangeFood), col)) Go(kFood);
+    if (RoundButton("##f", kIcBowl, T(Str::ChangeFood), col)) {
+        // 和「换任务」一样：套装里带了猫饭的话，重开吃的是套装的，直接换套装里的
+        if (set && set->food) ImGui::OpenPopup("pick_fd");
+        else Go(kFood);
+    }
+    if (set) {   // 贴着按钮往下展开、右边对齐，不伸到面板外面；太长就往上让，不出屏幕
+        const ImVec2 b = ImGui::GetItemRectMax();
+        const float est = std::fmin(460 * S, (float)(c.foods.size() + 2) * 46 * S + 40 * S);
+        ImGui::SetNextWindowPos(ImVec2(b.x, std::fmin(b.y + 4 * S, ImGui::GetIO().DisplaySize.y - est - 8 * S)), ImGuiCond_Always,
+                                ImVec2(1.0f, 0.0f));
+        PickSetFood(m, *set, TF(Str::QuestOfSet, set->name).c_str());
+    }
 }
 
 // 可展开的分组行：左边箭头，右边这一组的任务数
@@ -734,7 +839,7 @@ void PageQuests(Model& m)
     const std::string needle = std::string(g_search) + (searchActive && CurLang() == Lang::Zh ? m.imeComp : std::string());
     const bool searching = !needle.empty();
     // 0：全局的是「当前任务」（重开刚打完 / 正在打的那个），套装的是「跟随全局」（不单独指定，选过别的也能改回来）。
-    // 全局和套装都能选「无」：按重开键不重开，原地套用装备、道具、猫饭。搜索时这两行和搜的字无关，不列
+    // 全局和套装都能选「原地换装」：按重开键不重开，原地套用装备、道具、猫饭。搜索时这两行和搜的字无关，不列
     const bool zeroRow = !searching;
     const bool noneRow = !searching;
     if (zeroRow) {
@@ -743,7 +848,7 @@ void PageQuests(Model& m)
         if (target == 0 && g_scrollToSel > 0) { ImGui::SetScrollHereY(0.3f); --g_scrollToSel; }
     }
     if (noneRow) {
-        if (Row("qn", T(Str::None), T(Str::NoneNote), target == kQuestNone)) pick(kQuestNone);
+        if (Row("qn", T(Str::InPlace), nullptr, target == kQuestNone)) pick(kQuestNone);
         if (target == kQuestNone) FocusDefault();
         if (target == kQuestNone && g_scrollToSel > 0) { ImGui::SetScrollHereY(0.3f); --g_scrollToSel; }
     }
@@ -787,9 +892,12 @@ bool ReorderRow(bool pressed, int i, int n, int& moveTo)
 {
     if (i == 0) g_rowRects.clear();
     g_rowRects.push_back(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
-    // 鼠标：按住拖出这一行，就和上 / 下一行换位置（这一行的 ID 跟着内容走，换完还按着它）
-    if (ImGui::IsItemActive() && !ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-        const int to = i + (ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y < 0 ? -1 : 1);
+    // 鼠标：按住往上 / 往下拖出这一行，就和上 / 下一行换位置（这一行的 ID 跟着内容走，换完还按着它）
+    //（要越过行间的空隙才算：换完之后鼠标正好落在这一行上，不会又换回去）
+    const float my = ImGui::GetIO().MousePos.y, gapY = ImGui::GetStyle().ItemSpacing.y;
+    const int dir = my < ImGui::GetItemRectMin().y - gapY ? -1 : my > ImGui::GetItemRectMax().y + gapY ? 1 : 0;
+    if (dir && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        const int to = i + dir;
         if (to >= 0 && to < n) {
             moveTo = to;
             ImGui::ResetMouseDragDelta(ImGuiMouseButton_Left);
@@ -809,14 +917,6 @@ bool ReorderRow(bool pressed, int i, int n, int& moveTo)
         }
     }
     return pressed;
-}
-
-// 列表底下的操作提示
-void ReorderHint()
-{
-    ImGui::Dummy(ImVec2(0, 4 * S));
-    Text(fReg, szSmall, kFaint,
-         TF(Str::ReorderHint, PadText(XINPUT_GAMEPAD_LEFT_SHOULDER), PadText(XINPUT_GAMEPAD_RIGHT_SHOULDER)).c_str(), true);
 }
 
 // 编辑页底部的「删除」：先弹框确认，确认了返回 true
@@ -898,7 +998,7 @@ bool DeleteButton(const std::string& what)
     return yes;
 }
 
-// 套装列表：点某一套进编辑页，在那里按「确认」就用这套
+// 套装列表：点某一套就换成它，右边的铅笔进编辑页
 void PageSets(Model& m)
 {
     Config& c = *m.cfg;
@@ -906,13 +1006,17 @@ void PageSets(Model& m)
     PageHeader(T(Str::SetsTitle), nullptr, false);
     int from = -1, to = -1, open = -1;
     const int n = (int)c.sets.size();
+    const float editW = 44 * S, gap = 10 * S;
     for (int i = 0; i < n; ++i) {
         ImGui::PushID(c.sets[i].name.c_str());   // ID 跟着套装走：挪了位置焦点、拖动都还在它身上
-        const bool pressed = Row("set", c.sets[i].name.c_str(), SetSummary(c, c.sets[i]).c_str(), i == activeIdx, 54 * S);
+        const bool pressed = ListRow("set", c.sets[i].name.c_str(), SetSummary(c, c.sets[i]).c_str(), i == activeIdx, true, n > 1,
+                                     ImGui::GetContentRegionAvail().x - editW - gap);
         int moveTo = -1;
-        if (ReorderRow(pressed, i, n, moveTo)) open = i;
+        if (ReorderRow(pressed, i, n, moveTo) && i != activeIdx) { c.activeSet = c.sets[i].name; m.reqSave = true; }
         if (moveTo >= 0) { from = i; to = moveTo; }
         if (i == (activeIdx >= 0 ? activeIdx : 0)) FocusDefault();
+        ImGui::SameLine(0, gap);
+        if (IconButton("##edit", kIcEdit, editW, 60 * S)) open = i;
         ImGui::PopID();
     }
     if (from >= 0) {
@@ -923,7 +1027,6 @@ void PageSets(Model& m)
         g_editSet = open;
         Go(kSetEdit);
     }
-    if (n > 1) ReorderHint();
     ImGui::Dummy(ImVec2(0, 8 * S));
     const bool newSet = PillButton("##newset", T(Str::NewSet), ImGui::GetContentRegionAvail().x, 46 * S, kSecondary, kIcPlus);
     if (c.sets.empty()) FocusDefault();
@@ -992,13 +1095,13 @@ void PageSetEdit(Model& m)
     };
     // 存的是编号：显示游戏里那一格的名字（没起名字的显示「xx套装 n」）
     auto shown = [&](const std::string& v, const std::vector<LoadoutName>& names, Str unnamed) -> std::string {
-        if (v.empty()) return kNone;
+        if (v.empty()) return T(Str::NoChange);
         if (!isNum(v)) return v;
         for (const auto& x : names)
             if (std::to_string(x.number) == v && !x.name.empty()) return x.name;
         return TF(unnamed, v);
     };
-    std::vector<std::string> equips = {kNone};
+    std::vector<std::string> equips = {T(Str::NoChange)};
     int curE = 0;
     for (const auto& e : m.equipNames) {
         equips.push_back(e.name.empty() ? TF(Str::EquipN, e.number) : e.name);
@@ -1018,7 +1121,7 @@ void PageSetEdit(Model& m)
     }
 
     // 道具：选中时存名字（玩家在游戏里排过序也认得）。没起名字的、和别的同名的存显示编号
-    std::vector<std::string> items = {kNone};
+    std::vector<std::string> items = {T(Str::NoChange)};
     int curI = 0;
     for (const auto& it : m.itemNames) {
         items.push_back(std::to_string(it.number) + "  " + (it.name.empty() ? TF(Str::ItemN, it.number) : it.name));
@@ -1037,41 +1140,24 @@ void PageSetEdit(Model& m)
 
     if (ToggleRow("##lr", T(Str::LinkRadial), nullptr, &s.linkRadial)) m.reqSave = true;
 
-    // 猫饭
-    std::vector<std::string> foods = {kNone, c.FoodName(kFoodCurrent)};
-    std::vector<int> foodIds = {0, kFoodCurrent};
-    int curF = s.food == kFoodCurrent ? 1 : 0;
-    for (int id : c.FoodIds()) {
-        foods.push_back(c.FoodName(id));
-        foodIds.push_back(id);
-        if (id == s.food) curF = (int)foods.size() - 1;
-    }
-    if (ValueRow("##fd", T(Str::Food), s.food ? c.FoodName(s.food).c_str() : kNone)) ImGui::OpenPopup("pick_fd");
-    p = PickPopup("pick_fd", foods, curF);
-    if (p >= 0) { s.food = foodIds[p]; m.reqSave = true; }
+    if (ValueRow("##fd", T(Str::Food), s.food ? c.FoodName(s.food).c_str() : T(Str::NoChange))) ImGui::OpenPopup("pick_fd");
+    PickSetFood(m, s);
 
-    if (ValueRow("##qs", T(Str::Quest), QuestLabel(s.quest, kNone).c_str())) {
+    if (ValueRow("##qs", T(Str::Quest), QuestLabel(s.quest, T(Str::FollowGlobal)).c_str())) {
         g_questTarget = g_editSet;
         g_questFrom = kSetEdit;
         Go(kQuests);
     }
 
-    // 确认 = 重开时套用这套（改的内容是随改随存的，不用确认）
-    ImGui::Dummy(ImVec2(0, 14 * S));
-    if (PillButton("##ok", T(Str::Confirm), ImGui::GetContentRegionAvail().x, 54 * S, kPrimary)) {
-        c.activeSet = s.name;
-        m.reqSave = true;
-        Go(kSets);
-    }
+    // 「保存」「应用」固定在页面底部，见 EditFooter。
     // 原地换上：设成这套，并且马上原地换装（不管任务选的什么），关面板
     ImGui::Dummy(ImVec2(0, 4 * S));
-    if (PillButton("##apply", T(Str::ApplyNow), ImGui::GetContentRegionAvail().x, 46 * S, kSecondary)) {
+    if (PillButton("##now", T(Str::ApplyNow), ImGui::GetContentRegionAvail().x, 46 * S, kSecondary)) {
         c.activeSet = s.name;
         m.reqSave = true;
         m.reqApplySet = s.name;
         m.reqClose = true;
     }
-    ImGui::Dummy(ImVec2(0, 4 * S));
     if (DeleteButton(s.name)) {
         if (active) c.activeSet.clear();
         c.sets.erase(c.sets.begin() + g_editSet);
@@ -1094,7 +1180,8 @@ void PageFood(Model& m)
     for (int i = 0; i < n; ++i) {
         const int id = ids[i];
         ImGui::PushID(id);
-        const bool pressed = Row("food", c.FoodName(id).c_str(), FoodSummary(c.foods.at(id)).c_str(), id == cur, 54 * S);
+        const bool pressed = ListRow("food", c.FoodName(id).c_str(), FoodSummary(c.foods.at(id)).c_str(), id == cur, false, n > 1,
+                                     ImGui::GetContentRegionAvail().x);
         int moveTo = -1;
         if (ReorderRow(pressed, i, n, moveTo)) open = id;
         if (moveTo >= 0) { from = i; to = moveTo; }
@@ -1110,7 +1197,6 @@ void PageFood(Model& m)
         g_editFood = open;
         Go(kFoodEdit);
     }
-    if (n > 1) ReorderHint();
     ImGui::Dummy(ImVec2(0, 8 * S));
     const bool newFood = PillButton("##newfood", T(Str::NewFood), ImGui::GetContentRegionAvail().x, 46 * S, kSecondary, kIcPlus);
     if (c.foods.empty()) FocusDefault();
@@ -1130,7 +1216,6 @@ void PageFoodEdit(Model& m)
     auto it = c.foods.find(g_editFood);
     if (it == c.foods.end()) { Go(kFood); return; }
     FoodPreset& f = it->second;
-    const bool active = c.food == g_editFood;
     const std::string title = c.FoodName(g_editFood);
     PageHeader(title.c_str(), nullptr, true);
 
@@ -1172,20 +1257,7 @@ void PageFoodEdit(Model& m)
         if (p >= 0) { f.skill[k] = skills[p].id; m.reqSave = true; }
     }
 
-    // 保存 = 回列表（内容随改随存）；应用 = 每次进任务都吃这个，不动套装里的
-    ImGui::Dummy(ImVec2(0, 14 * S));
-    const float gap = 12 * S, bw = std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f);
-    if (PillButton("##save", T(Str::Save), bw, 54 * S, kSecondary)) {
-        m.reqSave = true;
-        Go(kFood);
-    }
-    ImGui::SameLine(0, gap);
-    if (PillButton("##apply", active ? T(Str::UnapplyFood) : T(Str::ApplyFood), bw, 54 * S, active ? kSecondary : kPrimary)) {
-        c.food = active ? 0 : g_editFood;
-        m.reqEat = !active;
-        m.reqSave = true;
-        Go(kFood);
-    }
+    // 「保存」「应用」固定在页面底部，见 EditFooter
     ImGui::Dummy(ImVec2(0, 4 * S));
     if (DeleteButton(title)) {
         if (c.food == g_editFood) c.food = 0;
@@ -1194,6 +1266,27 @@ void PageFoodEdit(Model& m)
         m.reqSave = true;
         Go(kFood);
     }
+}
+
+// 套装、猫饭编辑页底部固定的一排，不跟着内容滚。保存 = 回列表（内容随改随存）；
+// 应用 = 重开时用这套 / 每次进任务都吃这份（不动套装里的），再按一次取消
+float FooterH(Page p) { return p == kSetEdit || p == kFoodEdit ? (12 + 50 + 6) * S : 0.0f; }
+
+void EditFooter(Model& m, float w)
+{
+    Config& c = *m.cfg;
+    const bool set = g_page == kSetEdit;
+    if (set ? (g_editSet < 0 || g_editSet >= (int)c.sets.size()) : !c.foods.count(g_editFood)) return;
+    const bool active = set ? c.sets[g_editSet].name == c.activeSet : c.food == g_editFood;
+    const float gap = 12 * S, bw = std::floor((w - gap) * 0.5f);
+    const bool save = PillButton("##save", T(Str::Save), bw, 50 * S, kSecondary);
+    ImGui::SameLine(0, gap);
+    const bool apply = PillButton("##apply", active ? T(Str::Unapply) : T(Str::Apply), bw, 50 * S, active ? kSecondary : kPrimary);
+    if (!save && !apply) return;
+    if (apply && set) c.activeSet = active ? std::string() : c.sets[g_editSet].name;
+    if (apply && !set) { c.food = active ? 0 : g_editFood; m.reqEat = !active; }
+    m.reqSave = true;
+    Go(Back(g_page));
 }
 
 // ---------------------------------------------------------------------------
@@ -1319,11 +1412,24 @@ void HotkeyChip(const char* id, std::string& spec, bool pad, float w, float h, M
     SplitSpec(spec, padPart, keyPart, &rest);
     const std::string cur = pad ? padPart : keyPart;
     BeginCustom();
+    ImGui::SetNextItemAllowOverlap();
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     EndCustom();
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const bool focused = Focused(), hov = ImGui::IsItemHovered();
     bool mine = g_cap.spec == &spec && g_cap.pad == pad;
+    // 清除按钮：选中或鼠标指着的那一格，右上角挂一个垃圾桶，手柄 / 键盘选中时前面带上对应的键。
+    // 打开面板的最后一个键不能清，就不画
+    const std::string cleared = pad ? JoinSpec(std::string(), keyPart, rest) : JoinSpec(padPart, std::string(), rest);
+    const bool canClear = !cur.empty() && !g_cap.spec && !(required && cleared.empty());
+    const std::string clearKey = !focused ? std::string() : PadNav() ? PadText(XINPUT_GAMEPAD_X) : std::string("Del");
+    const float cfs = szSmall * 0.84f, cr = 7 * S;
+    const float ch = 22 * S, ckw = clearKey.empty() ? 0 : TextSize(fBold, cfs, clearKey.c_str()).x + 5 * S;
+    const float cw = ckw + cr * 2 + 12 * S;
+    const ImRect cb(b.x - cw + 4 * S, a.y - ch * 0.5f, b.x + 4 * S, a.y + ch * 0.5f);
+    //（按着它的时候窗口不算「指着」，要带上这个标志，不然一按下去按钮就没了）
+    const bool onClear = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(cb.Min, cb.Max);
+    const bool clearShown = canClear && (focused || hov || onClear);
     if (pressed) {
         if (mine) EndCapture();
         else if (!g_cap.spec) {
@@ -1336,15 +1442,8 @@ void HotkeyChip(const char* id, std::string& spec, bool pad, float w, float h, M
         mine = g_cap.spec == &spec && g_cap.pad == pad;
     }
     if (mine) g_cap.rect = ImRect(a, b);
-    if (focused && !g_cap.spec && !cur.empty() &&
-        (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
-         ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) {
-        const std::string next = pad ? JoinSpec(std::string(), keyPart, rest) : JoinSpec(padPart, std::string(), rest);
-        if (!next.empty() || !required) {   // 打开面板的最后一个键不让清
-            spec = next;
-            m.reqSave = true;
-        }
-    }
+    bool clear = focused && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
+                             ImGui::IsKeyPressed(ImGuiKey_Backspace, false));
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rr = 12 * S;
@@ -1372,6 +1471,23 @@ void HotkeyChip(const char* id, std::string& spec, bool pad, float w, float h, M
     dl->PushClipRect(a, b, true);
     CenterText(dl, fReg, fs, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), col, text.c_str());
     dl->PopClipRect();
+
+    if (clearShown) {
+        g_clearRect = cb;
+        ImGui::SetCursorScreenPos(cb.Min);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);   // 手柄直接按 X，不用把焦点移过来
+        ImGui::PushID(id);
+        clear |= ImGui::InvisibleButton("##clear", cb.GetSize());
+        ImGui::PopID();
+        ImGui::PopItemFlag();
+        const bool hot = ImGui::IsItemHovered();
+        dl->AddRectFilled(cb.Min, cb.Max, hot ? IM_COL32(110, 62, 48, 255) : IM_COL32(66, 44, 36, 255), ch * 0.5f);
+        dl->AddRect(cb.Min, cb.Max, IM_COL32(232, 140, 110, hot ? 255 : 150), ch * 0.5f, 0, 1.0f * S);
+        const float cy = (cb.Min.y + cb.Max.y) * 0.5f;
+        if (ckw > 0) dl->AddText(fBold, cfs, ImVec2(std::floor(cb.Min.x + 6 * S), std::floor(cy - cfs * 0.62f)), kWarn, clearKey.c_str());
+        DrawTrash(dl, ImVec2(cb.Max.x - 6 * S - cr, cy), cr, kWarn);
+    }
+    if (clear && canClear) { spec = cleared; m.reqSave = true; }
 }
 
 void HotkeyRow(const char* id, const char* label, std::string& spec, Model& m, bool required = false)
@@ -1422,7 +1538,11 @@ void PageSettings(Model& m)
     if (mode == 2) FocusDefault();
     ImGui::Dummy(ImVec2(0, 10 * S));
 
-    if (ToggleRow("##wy", T(Str::Wyvern), T(Str::WyvernNote), &c.wyvern)) m.reqSave = true;
+    {
+        const char* const from[] = {T(Str::StartCamp), T(Str::StartWyvern)};
+        int v = c.wyvern;
+        if (SegRow("wy", T(Str::StartFrom), &v, 2, from, false)) { c.wyvern = v == 1; m.reqSave = true; }
+    }
     ImGui::Dummy(ImVec2(0, 10 * S));
 
     Text(fReg, szSmall, kFaint, T(Str::Panel));
@@ -1446,10 +1566,9 @@ void PageSettings(Model& m)
     ImGui::Dummy(ImVec2(0, 2 * S));
     {
         // 手柄按键按哪种手柄的叫法显示。只换显示，按键本身不变
-        static const std::vector<std::string> pads = {"Xbox", "PlayStation"};
-        if (ValueRow("##padstyle", T(Str::PadButtons), pads[c.psPad].c_str())) ImGui::OpenPopup("pick_pad");
-        const int p = PickPopup("pick_pad", pads, c.psPad, 220);
-        if (p >= 0) { c.psPad = p == 1; m.reqSave = true; }
+        static const char* const pads[] = {"Xbox", "PlayStation"};
+        int v = c.psPad;
+        if (SegRow("padstyle", T(Str::PadButtons), &v, 2, pads, false)) { c.psPad = v == 1; m.reqSave = true; }
     }
     ImGui::Dummy(ImVec2(0, 4 * S));
     HotkeyHeader();
@@ -1457,11 +1576,9 @@ void PageSettings(Model& m)
     HotkeyRow("##hk2", T(Str::HkResetOnly), c.hkResetOnly, m);
     HotkeyRow("##hk3", T(Str::HkPanel), c.hkPanel, m, true);
     ImGui::Dummy(ImVec2(0, 4 * S));
-    const std::string hint = !g_cap.spec ? TF(Str::HkHint, PadText(XINPUT_GAMEPAD_A), PadText(XINPUT_GAMEPAD_X))
-                             : g_cap.pad ? T(Str::HkHintPad)
-                                         : T(Str::HkHintKey);
-    Text(fReg, szSmall, g_capWhy.empty() ? kFaint : kWarn, g_capWhy.empty() ? hint.c_str() : g_capWhy.c_str(), true);
-    ImGui::Dummy(ImVec2(0, 14 * S));
+    if (g_capWhy.empty()) ImGui::Dummy(ImVec2(0, szSmall));   // 空着一行，出提示时下面的不跳
+    else Text(fReg, szSmall, kWarn, g_capWhy.c_str(), true);
+    ImGui::Dummy(ImVec2(0, 4 * S));
 
     Text(fReg, szSmall, kFaint, ("Better-IN-Q " + m.version).c_str());
     ImGui::Dummy(ImVec2(0, 4 * S));
@@ -1711,6 +1828,13 @@ bool DebugRowCenter(int i, float& x, float& y)
     return true;
 }
 std::string DebugNameWarn() { return g_nameWarn; }
+bool DebugClearCenter(float& x, float& y)
+{
+    if (g_clearRect.GetWidth() <= 0) return false;
+    x = g_clearRect.GetCenter().x;
+    y = g_clearRect.GetCenter().y;
+    return true;
+}
 
 void OnOpen(Model& m)
 {
@@ -1732,6 +1856,7 @@ void Draw(Model& m, float screenW, float screenH)
     UseLangFonts();
     g_ps = m.cfg->psPad;
     m.wantIme = false;   // 名字框这一帧在打字的话会再置上
+    g_clearRect = ImRect();
     const float W = 560 * S;
     const float sideW = 86 * S;
     const float pad = 26 * S;
@@ -1815,7 +1940,8 @@ void Draw(Model& m, float screenW, float screenH)
     if (sideNav) ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
     ImGui::SetCursorPos(ImVec2(sideW + pad - inPad.x, pad - inPad.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, inPad);
-    ImGui::BeginChild("##content", ImVec2(W - sideW - pad * 2 + inPad.x * 2, hc),
+    const float footH = FooterH(g_page);
+    ImGui::BeginChild("##content", ImVec2(W - sideW - pad * 2 + inPad.x * 2, hc - footH),
                       ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding,
                       g_page == kQuests ? ImGuiWindowFlags_NoScrollbar : 0);
     ImGui::PopStyleVar();
@@ -1833,8 +1959,15 @@ void Draw(Model& m, float screenW, float screenH)
     // 默认项这一帧没画出来（比如被搜索过滤掉了）就作废，免得之后抢焦点。
     // 但这一帧中途换了页的话，请求是给新页的，留到下一帧
     if (!g_focusUsed && g_page == drawn) g_focus = 0;
-    g_contentH[drawn] = ImGui::GetCursorPosY() + inPad.y;   // 这一页内容实际多高，下一帧按它收紧面板
+    g_contentH[drawn] = ImGui::GetCursorPosY() + inPad.y + footH;   // 这一页内容实际多高，下一帧按它收紧面板
+    const bool scrolls = ImGui::GetScrollMaxY() > 0;
     ImGui::EndChild();
+    if (footH > 0 && g_page == drawn) {
+        const float x0 = sideW + pad, y0 = pad - inPad.y + hc - footH, fw = W - sideW - pad * 2;
+        if (scrolls) panel->DrawList->AddLine(ImVec2(pos.x + x0, pos.y + y0), ImVec2(pos.x + x0 + fw, pos.y + y0), IM_COL32(201, 164, 92, 40), 1.0f);
+        ImGui::SetCursorPos(ImVec2(x0, y0 + 12 * S));
+        EditFooter(m, fw);
+    }
     if (sideNav) ImGui::PopItemFlag();
 
     // 十字键往左、内容区里左边已经没有能去的控件：直接去侧栏当前页那一格。

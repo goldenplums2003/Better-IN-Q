@@ -119,7 +119,10 @@ int main()
     CHECK(!ui::DebugSidebarFocused() && ui::DebugPage() == 2, "按右：回到内容区（%s）", PageName(ui::DebugPage()));
 
     Press(ImGuiKey_GamepadFaceDown);
-    CHECK(ui::DebugPage() == 3, "按 A：打开第一套的编辑页（%s）", PageName(ui::DebugPage()));
+    CHECK(ui::DebugPage() == 2, "按 A：就地换成这套，不进编辑页（%s）", PageName(ui::DebugPage()));
+    Press(ImGuiKey_GamepadDpadRight);
+    Press(ImGuiKey_GamepadFaceDown);
+    CHECK(ui::DebugPage() == 3, "往右到铅笔、按 A：打开这套的编辑页（%s）", PageName(ui::DebugPage()));
 
     Press(ImGuiKey_GamepadFaceRight);
     CHECK(ui::DebugPage() == 2, "按 B：回到套装列表（%s）", PageName(ui::DebugPage()));
@@ -159,6 +162,40 @@ int main()
               cfg.FindSet("米拉") ? cfg.FindSet("米拉")->quest : -1);
         CHECK(cfg.questId == globalBefore, "全局任务没被误改（%d）", cfg.questId);
         CHECK(m.reqSave, "提了存盘请求");
+        m.reqSave = false;
+    }
+
+    // 主页「换猫饭」：套装里带了猫饭就直接换套装里的，没带才去猫饭页
+    {
+        const Config saved = cfg;
+        const std::string on = cfg.activeSet;
+        LoadoutSet* s = const_cast<LoadoutSet*>(cfg.FindSet(on));
+        CHECK(s != nullptr, "测试配置里有正在用的套装");
+        auto pressFood = [&] {
+            ui::OnOpen(m);
+            for (int i = 0; i < 4; ++i) Frame();
+            Press(ImGuiKey_GamepadDpadDown);
+            Press(ImGuiKey_GamepadDpadRight);
+            Press(ImGuiKey_GamepadFaceDown);
+        };
+        if (s) {
+            const int applied = cfg.food;
+            s->food = kFoodCurrent;
+            m.reqSave = m.reqEat = false;
+            pressFood();
+            CHECK(ui::DebugPage() == 0 && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), "套装带了猫饭：在主页直接弹出选项");
+            Press(ImGuiKey_GamepadDpadDown);      // 当前猫饭 → 第一份猫饭
+            Press(ImGuiKey_GamepadFaceDown);
+            CHECK(s->food == cfg.FoodIds()[0] && cfg.EffectiveFood() == s->food && m.reqSave && !m.reqEat && cfg.food == applied &&
+                      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId),
+                  "选一份：套装里的换成它，「应用」的那份不动（套装 %d，应用 %d）", s->food, cfg.food);
+            m.reqSave = false;
+            s->food = 0;
+            pressFood();
+            CHECK(ui::DebugPage() == 4 && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), "套装没带猫饭：去猫饭页（%s）",
+                  PageName(ui::DebugPage()));
+        }
+        cfg = saved;
         m.reqSave = false;
     }
 
@@ -287,7 +324,7 @@ int main()
         m.reqSave = false;
     }
 
-    // 套装 / 猫饭：列表里只有套装 / 猫饭本身，点进去按「确认」才选这一套
+    // 套装：列表里点一下就换，编辑页「应用 / 取消应用」。猫饭：点进编辑页再「应用」
     {
         const std::string setBefore = cfg.activeSet;
         const int foodBefore = cfg.food;
@@ -297,13 +334,33 @@ int main()
         ui::DebugGo(2, 0);
         for (int i = 0; i < 4; ++i) Frame();
         Press(ImGuiKey_GamepadDpadUp);           // 焦点在第一套上，上面没有别的行了
+        m.reqSave = false;
         Press(ImGuiKey_GamepadFaceDown);
-        CHECK(ui::DebugPage() == 3 && cfg.activeSet.empty(), "套装列表第一行就是套装：点进编辑页，还没选它（%s）",
-              PageName(ui::DebugPage()));
-        for (int i = 0; i < 5; ++i) Press(ImGuiKey_GamepadDpadDown);   // 装备 道具 联动 猫饭 任务 → 确认
-        Press(ImGuiKey_GamepadFaceDown);
-        CHECK(ui::DebugPage() == 2 && cfg.activeSet == setBefore, "编辑页按「确认」：选上这套并回列表（%s，%s）",
+        CHECK(ui::DebugPage() == 2 && cfg.activeSet == cfg.sets[0].name && m.reqSave, "套装列表点一下：换成这套并存盘，还在列表（%s，%s）",
               cfg.activeSet.c_str(), PageName(ui::DebugPage()));
+        auto setButtons = [&](ImGuiKey side) {    // 装备 道具 联动 猫饭 任务 原地换上 删除 → 底部固定的一排
+            for (int i = 0; i < 7; ++i) Press(ImGuiKey_GamepadDpadDown);
+            Press(ImGuiKey_GamepadDpadRight);     // 往下会落在哪一边不一定，先到右边
+            if (side == ImGuiKey_GamepadDpadLeft) Press(side);
+            Press(ImGuiKey_GamepadFaceDown);
+        };
+        Press(ImGuiKey_GamepadDpadRight);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(ui::DebugPage() == 3, "往右到铅笔：进编辑页（%s）", PageName(ui::DebugPage()));
+        m.reqSave = false;
+        setButtons(ImGuiKey_GamepadDpadLeft);
+        CHECK(ui::DebugPage() == 2 && cfg.activeSet == cfg.sets[0].name && m.reqSave, "编辑页「保存」：回列表，用哪套不变（%s，%s）",
+              cfg.activeSet.c_str(), PageName(ui::DebugPage()));
+        ui::DebugGo(3, 0);
+        for (int i = 0; i < 4; ++i) Frame();
+        setButtons(ImGuiKey_GamepadDpadRight);
+        CHECK(ui::DebugPage() == 2 && cfg.activeSet.empty(), "正在用的那套，按钮是「取消应用」：不再用它（「%s」，%s）", cfg.activeSet.c_str(),
+              PageName(ui::DebugPage()));
+        ui::DebugGo(3, 0);
+        for (int i = 0; i < 4; ++i) Frame();
+        setButtons(ImGuiKey_GamepadDpadRight);
+        CHECK(ui::DebugPage() == 2 && cfg.activeSet == cfg.sets[0].name && m.reqApplySet.empty() && !m.reqClose,
+              "「应用」：用这套并回列表，不会马上换装（%s，%s）", cfg.activeSet.c_str(), PageName(ui::DebugPage()));
 
         cfg.food = 0;
         cfg.activeSet.clear();                   // 套装里的猫饭会盖过全局的，先不用套装
@@ -313,9 +370,10 @@ int main()
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(ui::DebugPage() == 5 && cfg.food == 0, "猫饭列表第一行就是猫饭：点进编辑页，还没选它（%s）",
               PageName(ui::DebugPage()));
-        auto toButtons = [&](ImGuiKey side) {     // 五排档位、三个技能 → 底下一排：左「保存」右「应用」
-            for (int i = 0; i < 8; ++i) Press(ImGuiKey_GamepadDpadDown);
-            Press(side);
+        auto toButtons = [&](ImGuiKey side) {     // 五排档位、三个技能、删除 → 底部固定的一排：左「保存」右「应用」
+            for (int i = 0; i < 9; ++i) Press(ImGuiKey_GamepadDpadDown);
+            Press(ImGuiKey_GamepadDpadRight);
+            if (side == ImGuiKey_GamepadDpadLeft) Press(side);
         };
         cfg.foods[cfg.FoodIds()[0]].attack = 1;
         toButtons(ImGuiKey_GamepadDpadLeft);
@@ -366,14 +424,14 @@ int main()
             m.reqSave = false;
         }
 
-        // 套装编辑页的下拉第一项也是「—」：选它 = 这一项不换
+        // 套装编辑页的下拉第一项是「不更换」
         LoadoutSet* mila = const_cast<LoadoutSet*>(cfg.FindSet("米拉"));
         const std::string equipBefore = mila ? mila->equip : std::string();
         ui::DebugGo(3, 0);
         for (int i = 0; i < 4; ++i) Frame();
-        Press(ImGuiKey_GamepadFaceDown);          // 打开装备套装下拉，焦点在当前项（测试里没有游戏套装，就是「—」）
+        Press(ImGuiKey_GamepadFaceDown);          // 打开装备套装下拉，焦点在当前项（测试里没有游戏套装，就是「不更换」）
         Press(ImGuiKey_GamepadFaceDown);
-        CHECK(mila && mila->equip.empty() && ui::DebugPage() == 3, "装备套装下拉选「—」：清空（原来「%s」）", equipBefore.c_str());
+        CHECK(mila && mila->equip.empty() && ui::DebugPage() == 3, "装备套装下拉选「不更换」：清空（原来「%s」）", equipBefore.c_str());
         if (mila) mila->equip = equipBefore;
         m.reqSave = false;
     }
@@ -408,7 +466,7 @@ int main()
         }
     }
 
-    // 任务选「无」：全局列表「当前任务」下面一行；选了之后主页的大按钮就是原地套用
+    // 任务选「原地换装」：全局列表「当前任务」下面一行；选了之后主页的大按钮就是原地套用
     {
         const int questBefore = cfg.questId;
         const std::string setBefore = cfg.activeSet;
@@ -418,10 +476,10 @@ int main()
         for (int i = 0; i < 4; ++i) Frame();
         ui::DebugGo(1, 0);
         for (int i = 0; i < 4; ++i) Frame();
-        Press(ImGuiKey_GamepadDpadDown);          // 当前任务 → 无
+        Press(ImGuiKey_GamepadDpadDown);          // 当前任务 → 原地换装
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(cfg.questId == kQuestNone && ui::DebugPage() == 0 && m.reqSave,
-              "换任务里选「无」：全局任务 = %d，回到主页（%s）", cfg.questId, PageName(ui::DebugPage()));
+              "换任务里选「原地换装」：全局任务 = %d，回到主页（%s）", cfg.questId, PageName(ui::DebugPage()));
         CHECK(cfg.EffectiveQuest() == kQuestNone, "实际任务 =「无」");
         m.reqSave = false;
         Press(ImGuiKey_GamepadFaceDown);
@@ -548,8 +606,8 @@ int main()
         for (int i = 0; i < 4; ++i) Frame();
         ui::DebugGo(3, (int)cfg.sets.size() - 1);
         for (int i = 0; i < 4; ++i) Frame();
-        // 焦点在「装备套装」，往下：道具套装、联动快捷栏、猫饭、任务、确认、原地换上这套
-        for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
+        // 焦点在「装备套装」，往下：道具套装、联动快捷栏、猫饭、任务、原地换上
+        for (int i = 0; i < 5; ++i) Press(ImGuiKey_GamepadDpadDown);
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(cfg.activeSet == "第二套" && m.reqApplySet == "第二套" && m.reqClose && m.reqSave,
               "按「原地换上这套」：设成当前套装、请求原地换装、关面板（active=%s, apply=%s）", cfg.activeSet.c_str(),
@@ -583,8 +641,9 @@ int main()
         CHECK(cfg.sets[0].name == "乙" && cfg.sets[1].name == "甲" && cfg.sets[2].name == "丙",
               "焦点一直跟着「甲」：LB 把它往上挪一格（%s %s %s）", cfg.sets[0].name.c_str(), cfg.sets[1].name.c_str(),
               cfg.sets[2].name.c_str());
+        cfg.activeSet = "丙";
         Press(ImGuiKey_GamepadFaceDown);
-        CHECK(ui::DebugPage() == 3, "挪完按 A：照常进编辑页（%s）", PageName(ui::DebugPage()));
+        CHECK(ui::DebugPage() == 2 && cfg.activeSet == "甲", "挪完按 A：照常换成它（%s，%s）", cfg.activeSet.c_str(), PageName(ui::DebugPage()));
         // 键盘 Ctrl + 下
         cfg.sets.clear();
         for (const char* n : {"甲", "乙", "丙"}) { LoadoutSet s; s.name = n; cfg.sets.push_back(s); }
@@ -597,7 +656,7 @@ int main()
         CHECK(cfg.sets[0].name == "乙" && cfg.sets[1].name == "甲", "Ctrl+下：「甲」往下挪一格（%s %s %s）", cfg.sets[0].name.c_str(),
               cfg.sets[1].name.c_str(), cfg.sets[2].name.c_str());
 
-        // 鼠标：按住第一行拖到第三行再松开 = 挪过去，松开不算点开；单击一行照常打开
+        // 鼠标：按住第一行拖到第三行再松开 = 挪过去，松开不算点了它；单击一行照常换
         {
             cfg.sets.clear();
             for (const char* n : {"甲", "乙", "丙"}) { LoadoutSet s; s.name = n; cfg.sets.push_back(s); }
@@ -605,6 +664,7 @@ int main()
             for (int i = 0; i < 4; ++i) Frame();
             float x0, y0, x2, y2;
             const bool rows = ui::DebugRowCenter(0, x0, y0) && ui::DebugRowCenter(2, x2, y2);
+            cfg.activeSet = "乙";
             CHECK(rows, "拿到列表各行的位置");
             ImGuiIO& io = ImGui::GetIO();
             io.AddMousePosEvent(x0, y0);
@@ -618,8 +678,20 @@ int main()
             io.AddMouseButtonEvent(0, false);
             Frame();
             Frame();
-            CHECK(cfg.sets[2].name == "甲" && ui::DebugPage() == 2, "鼠标把「甲」拖到最下面：%s %s %s，松开没打开编辑页（%s）",
-                  cfg.sets[0].name.c_str(), cfg.sets[1].name.c_str(), cfg.sets[2].name.c_str(), PageName(ui::DebugPage()));
+            CHECK(cfg.sets[2].name == "甲" && ui::DebugPage() == 2 && cfg.activeSet == "乙", "鼠标把「甲」拖到最下面：%s %s %s，松开没换成它（%s）",
+                  cfg.sets[0].name.c_str(), cfg.sets[1].name.c_str(), cfg.sets[2].name.c_str(), cfg.activeSet.c_str());
+            // 按住往旁边拖（拖到铅笔上）：不挪
+            ui::DebugRowCenter(1, x2, y2);
+            io.AddMousePosEvent(x2, y2);
+            Frame();
+            io.AddMouseButtonEvent(0, true);
+            Frame();
+            for (int k = 1; k <= 8; ++k) { io.AddMousePosEvent(x2 + 40.0f * k, y2 - 2); Frame(); }
+            io.AddMouseButtonEvent(0, false);
+            Frame();
+            Frame();
+            CHECK(cfg.sets[1].name == "丙" && cfg.activeSet == "乙" && ui::DebugPage() == 2, "按住往旁边拖：顺序不变，也不换（%s %s %s）",
+                  cfg.sets[0].name.c_str(), cfg.sets[1].name.c_str(), cfg.sets[2].name.c_str());
             float x1, y1;
             ui::DebugRowCenter(1, x1, y1);
             io.AddMousePosEvent(x1, y1);
@@ -629,7 +701,7 @@ int main()
             io.AddMouseButtonEvent(0, false);
             Frame();
             Frame();
-            CHECK(ui::DebugPage() == 3, "单击一行（没拖）：照常进编辑页（%s）", PageName(ui::DebugPage()));
+            CHECK(ui::DebugPage() == 2 && cfg.activeSet == cfg.sets[1].name, "单击一行（没拖）：换成它（%s）", cfg.activeSet.c_str());
             io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
             Frame();
         }
@@ -727,6 +799,58 @@ int main()
         m.reqSave = false;
     }
 
+    // 快捷键格子上的清除按钮：选中时直接按 X，鼠标点垃圾桶；打开面板的最后一个键不给清
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        const std::string r0 = cfg.hkRestart, p0 = cfg.hkPanel;
+        const bool ps0 = cfg.psPad;
+        cfg.hkRestart = "LB+RB+LT+RT | F9";
+        cfg.hkPanel = "View+Menu";
+        ui::OnOpen(m);
+        for (int i = 0; i < 4; ++i) Frame();
+        auto toChip = [&](int row) {              // 设置页：语言按钮 → 三个重开方式、出发位置、不透明度、手柄按键 → 快捷键
+            ui::OnOpen(m);                        // 先回主页：设置页滚动的位置复位
+            for (int i = 0; i < 4; ++i) Frame();
+            ui::DebugGo(6, 0);
+            for (int i = 0; i < 4; ++i) Frame();
+            Press(ImGuiKey_GamepadDpadUp);
+            for (int i = 0; i < 7 + row; ++i) Press(ImGuiKey_GamepadDpadDown);
+        };
+        float x, y;
+        toChip(0);
+        CHECK(ui::DebugClearCenter(x, y), "手柄选中「重开」那格：显示清除按钮");
+        m.reqSave = false;
+        Press(ImGuiKey_GamepadFaceLeft);
+        CHECK(cfg.hkRestart == "F9" && m.reqSave && !m.capturing, "按 X：手柄那组清掉，键盘那组留着（%s）", cfg.hkRestart.c_str());
+        CHECK(!ui::DebugClearCenter(x, y), "清掉之后：没有清除按钮");
+        toChip(2);
+        CHECK(!ui::DebugClearCenter(x, y), "打开面板只剩一个键：不显示清除按钮");
+        Press(ImGuiKey_GamepadFaceLeft);
+        CHECK(cfg.hkPanel == "View+Menu", "按 X 也清不掉（%s）", cfg.hkPanel.c_str());
+
+        cfg.hkRestart = "LB+RB+LT+RT | F9";
+        toChip(0);
+        const bool got = ui::DebugClearCenter(x, y);
+        io.AddMousePosEvent(x, y);
+        Frame();
+        Frame();
+        const bool still = ui::DebugClearCenter(x, y);   // 鼠标一动就不带键名了，按钮变窄
+        io.AddMousePosEvent(x, y);
+        Frame();
+        io.AddMouseButtonEvent(0, true);
+        Frame();
+        io.AddMouseButtonEvent(0, false);
+        Frame();
+        Frame();
+        CHECK(got && still && cfg.hkRestart == "F9" && !m.capturing, "鼠标点垃圾桶：清掉，没有变成录键（%s）", cfg.hkRestart.c_str());
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        Frame();
+        cfg.hkRestart = r0;
+        cfg.hkPanel = p0;
+        cfg.psPad = ps0;
+        m.reqSave = false;
+    }
+
     // 界面语言
     {
         const QuestInfo* q = gamedata::FindQuest(66845);   // 传说中的黑龙 / Fade to Black / 伝説の黒龍
@@ -796,14 +920,29 @@ int main()
         cfg.language = "zh";
         m.reqSave = false;
 
-        // 手柄按键的叫法：三个重开方式、翼龙起始、不透明度，下一行就是它
+        // 出发位置：三个重开方式下面一行，左「营地」右「翼龙」
+        const bool wyvernBefore = cfg.wyvern;
+        cfg.wyvern = false;
+        ui::DebugGo(6, 0);
+        for (int i = 0; i < 4; ++i) Frame();
+        Press(ImGuiKey_GamepadDpadUp);
+        for (int i = 0; i < 4; ++i) Press(ImGuiKey_GamepadDpadDown);
+        Press(ImGuiKey_GamepadDpadRight);
+        Press(ImGuiKey_GamepadFaceDown);
+        const bool toWyvern = cfg.wyvern && m.reqSave;
+        Press(ImGuiKey_GamepadDpadLeft);
+        Press(ImGuiKey_GamepadFaceDown);
+        CHECK(toWyvern && !cfg.wyvern && !ui::DebugSidebarFocused(), "出发位置：右边「翼龙」、左边「营地」，各按一下 A 就换");
+        cfg.wyvern = wyvernBefore;
+        m.reqSave = false;
+
+        // 手柄按键的叫法：三个重开方式、出发位置、不透明度，下一行就是它
         ui::DebugGo(6, 0);
         for (int i = 0; i < 4; ++i) Frame();
         Press(ImGuiKey_GamepadDpadUp);
         for (int i = 0; i < 6; ++i) Press(ImGuiKey_GamepadDpadDown);
         const std::string hk = cfg.hkRestart;
-        Press(ImGuiKey_GamepadFaceDown);
-        Press(ImGuiKey_GamepadDpadDown);
+        Press(ImGuiKey_GamepadDpadRight);
         Press(ImGuiKey_GamepadFaceDown);
         CHECK(cfg.psPad && m.reqSave && ui::DebugPage() == 6 && cfg.hkRestart == hk, "手柄按键选 PlayStation：只换显示，快捷键没变（%s）", cfg.hkRestart.c_str());
         for (int pg : {0, 1, 2, 4, 6}) {

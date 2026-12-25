@@ -75,5 +75,7 @@ void DebugOpenLang();
 // 测试用：这一帧列表（套装 / 猫饭）第 i 行的中心
 bool DebugRowCenter(int i, float& x, float& y);
 std::string DebugNameWarn();
+// 测试用：这一帧快捷键格子上的清除按钮在哪（没显示返回 false）
+bool DebugClearCenter(float& x, float& y);
 
 } // namespace ui

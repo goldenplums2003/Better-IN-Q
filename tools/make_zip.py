@@ -9,7 +9,7 @@
 # 以后用盒子更新/卸载都不会冲掉玩家改过的设置。
 import hashlib, os, sys, zipfile
 
-VER = 'v1.2.0'
+VER = 'v1.2.1'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 AUDIO = '--audio' in sys.argv[1:]
 TEST = AUDIO or '--test' in sys.argv[1:]
