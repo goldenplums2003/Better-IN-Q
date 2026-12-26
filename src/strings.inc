@@ -115,6 +115,7 @@ X(UpNoNet,         "连不上 GitHub，请检查网络后重试", "Cannot reach 
 X(UpBadReply,      "GitHub 返回错误 {0}，请稍后再试", "GitHub returned error {0}. Try again later", "GitHub がエラー {0} を返しました。しばらくしてからお試しください")
 X(UpBadFile,       "更新文件校验未通过，请重试", "The update file failed verification. Try again", "更新ファイルの検証に失敗しました。もう一度お試しください")
 X(UpNoWrite,       "无法写入插件文件夹，更新未完成", "Cannot write to the plugin folder. Update not installed", "プラグインフォルダーに書き込めないため、更新できませんでした")
+X(EggFollow,       "关注goldenplums谢谢喵",  "Follow goldenplums, thanks meow", "goldenplumsをフォローしてにゃ")
 
 // ---- 聊天框（前面会加上 ChatPrefix）----
 X(ChatPrefix,      "Better-IN-Q：",          "Better-IN-Q: ",                 "Better-IN-Q：")

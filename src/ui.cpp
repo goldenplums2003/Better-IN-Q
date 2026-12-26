@@ -18,6 +18,12 @@
 namespace ui {
 namespace {
 
+#ifdef EGG_ICON_INC
+#include EGG_ICON_INC   // 预览、测试换成别的图
+#else
+#include "eggicon.inc"
+#endif
+
 // ---------------------------------------------------------------------------
 //  配色：怪猎菜单的深褐黑半透明底 + 金色。层次靠字号和亮度，不靠颜色种类。
 // ---------------------------------------------------------------------------
@@ -77,6 +83,11 @@ bool g_popupLastFrame = false;   // 上一帧有没有开着的弹窗（下拉�
 bool g_closePopups = false;
 ImGuiID g_sideCurId = 0;    // 侧栏里当前页那一格（十字键从内容区往左就落到它）
 int g_sideFocusIdx = -1;    // 这一帧焦点在侧栏第几格（测试用）
+double g_eggAt = -1e9;       // 彩蛋：什么时候点的版本号（见 VersionLine）
+double g_eggHop = -1e9;      // 彩蛋出来以后又点了一下：跳一跳
+ImFontAtlasRectId g_eggIcon = ImFontAtlasRectId_Invalid;   // 作者的图标在图集里的位置（第一次点出来时才放进去）
+ImRect g_eggBox;             // 测试用：这一帧彩蛋那行字占的地方
+ImRect g_versionRect;       // 测试用：这一帧版本号那行的位置
 float g_animHc = 0;         // 内容区高度的动画值（0 = 下一帧直接到位）
 float g_frameH = 0;         // 这一帧画出来的外框高度（测试用）
 
@@ -1521,6 +1532,183 @@ void HotkeyHeader()
     ImGui::Dummy(ImVec2(0, szSmall * 1.3f));
 }
 
+#include "pixelfont.inc"
+
+// 一句话要用的字和总宽（格）。字宽各不相同，字距一格
+std::vector<const PixelGlyph*> PixelText(const char* s, int& width)
+{
+    std::vector<const PixelGlyph*> out;
+    width = -1;
+    while (*s) {
+        const PixelGlyph* hit = nullptr;
+        for (const PixelGlyph& g : kPixelFont)
+            if (std::strncmp(s, g.ch, std::strlen(g.ch)) == 0) { hit = &g; break; }
+        if (!hit) { ++s; continue; }
+        out.push_back(hit);
+        width += (int)std::strcspn(hit->rows, "/") + 1;
+        s += std::strlen(hit->ch);
+    }
+    return out;
+}
+
+// 作者的图标，按面积平均缩到 w×h 放进 ImGui 的图集，之后一比一贴出来
+bool EggIcon(int w, int h, ImFontAtlasRect& r)
+{
+    ImFontAtlas* at = ImGui::GetIO().Fonts;
+    if (at->GetCustomRect(g_eggIcon, &r)) return true;
+    if (!at->TexData || at->TexData->Format != ImTextureFormat_RGBA32) return false;
+    g_eggIcon = at->AddCustomRect(w, h, &r);
+    if (g_eggIcon == ImFontAtlasRectId_Invalid) return false;
+    at->TexPixelsUseColors = true;
+    std::vector<ImU32> src(kEggW * kEggH, 0);
+    for (unsigned run : kEggRun)
+        for (unsigned i = 0; i < ((run >> 8) & 255); ++i) src[(run >> 24) * kEggW + ((run >> 16) & 255) + i] = kEggPal[run & 255];
+    const float kx = (float)kEggW / w, ky = (float)kEggH / h;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float x0 = x * kx, x1 = x0 + kx, y0 = y * ky, y1 = y0 + ky;
+            float c[3] = {}, a = 0;                              // 透明的格子不参与配色，边缘才不会发黑
+            for (int v = (int)y0; v < kEggH && v < y1; ++v)
+                for (int u = (int)x0; u < kEggW && u < x1; ++u) {
+                    const ImU32 p = src[v * kEggW + u];
+                    if (!p) continue;
+                    const float cover = (std::fmin(x1, u + 1.0f) - std::fmax(x0, (float)u)) * (std::fmin(y1, v + 1.0f) - std::fmax(y0, (float)v));
+                    for (int k = 0; k < 3; ++k) c[k] += ((p >> (k * 8)) & 255) * cover;
+                    a += cover;
+                }
+            unsigned char* d = static_cast<unsigned char*>(at->TexData->GetPixelsAt(r.x + x, r.y + y));
+            for (int k = 0; k < 3; ++k) d[k] = a > 0 ? (unsigned char)std::fmin(255.0f, c[k] / a + 0.5f) : 0;
+            d[3] = (unsigned char)(std::fmin(1.0f, a / (kx * ky)) * 255 + 0.5f);
+        }
+    return true;
+}
+
+// 名字和版本号。用鼠标点一下，作者的图标（像素画）从下面的按钮后面跳出来，旁边像控制台一样敲出一行字，几秒后都自己收走。
+// 字和爱心按大像素的格子画，动作一步一步地跳。只画图：不响、不开网页、不记账；手柄不经过这里，十字键的走法不变
+constexpr double kEggJump = 0.5, kEggTalk = 0.95, kEggChar = 0.05, kEggStay = 4.8, kEggErase = 0.3, kEggSink = 0.25, kEggHop = 0.35;
+
+void VersionLine(const std::string& version)
+{
+    const std::string s = "Better-IN-Q " + version;
+    const ImVec2 p = ImGui::GetCursorScreenPos(), ts = TextSize(fReg, szSmall, s.c_str());
+    g_versionRect = ImRect(p.x, p.y, p.x + ts.x, p.y + ts.y);
+    const ImVec2 grow(4 * S, 4 * S);
+    const bool hot = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(g_versionRect.Min - grow, g_versionRect.Max + grow);
+    Text(fReg, szSmall, hot ? kMuted : kFaint, s.c_str());
+    ImGui::Dummy(ImVec2(0, 4 * S));
+
+    int tw = 0;
+    const std::string say = std::string("> ") + T(Str::EggFollow), who = "goldenplums";
+    const auto text = PixelText(say.c_str(), tw);
+    const double now = ImGui::GetTime();
+    double t = now - g_eggAt;
+    if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const double said = kEggTalk + kEggChar * (double)text.size();
+        if (t > kEggJump && t < kEggStay) { g_eggHop = now; g_eggAt = now - std::fmin(t, said); }   // 已经在了：跳一下，多待一会儿
+        else if (t < 0 || t >= kEggStay + kEggSink) g_eggAt = now;
+        t = now - g_eggAt;
+    }
+    if (t < 0 || t >= kEggStay + kEggSink) return;
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float u = std::fmax(1.0f, std::floor(2 * S + 0.01f));   // 一格几个像素（爱心、间距）
+    const int h = (int)std::lround(54 * S), w = (int)std::lround(h * (float)kEggW / kEggH);   // 图标大小
+    const float m = std::fmax(1.0f, std::floor(2.3f * S + 0.01f));   // 图标每次动几个像素
+    ImFontAtlasRect icon;
+    if (!EggIcon(w, h, icon)) return;
+    const ImVec2 cur = ImGui::GetCursorScreenPos();              // 下面那个按钮的左上角
+    const ImVec2 ground(std::floor(cur.x + ImGui::GetContentRegionAvail().x - 8 * S - w - m), std::floor(cur.y));
+    // 从 o 起第 (x, y) 格画 w×h 格
+    auto Cell = [&](ImVec2 o, int x, int y, int cw, int ch, ImU32 col) {
+        dl->AddRectFilled(ImVec2(o.x + x * u, o.y + y * u), ImVec2(o.x + (x + cw) * u, o.y + (y + ch) * u), col);
+    };
+
+    // 图标离地几步（负的 = 藏在按钮后面，一步是 m 个像素）。时间按 1/20 秒一跳，动作才有老游戏的顿挫
+    const double step = std::floor(t * 20) / 20, hopT = std::floor((now - g_eggHop) * 20) / 20;
+    const float deep = std::ceil(h / m);
+    float lift = 0;
+    bool squash = false;
+    int side = 0;
+    if (t < kEggJump) {   // 抛物线：从地下跳出来，最高离地 3 步，再落到地上
+        const float x = (float)(step / kEggJump), b = 2 * deep + 12, q = (b + std::sqrt(b * b - 4 * deep * deep)) * 0.5f;
+        lift = -deep + (q + deep) * x - q * x * x;
+    } else if (t >= kEggStay) {
+        const float x = (float)((step - kEggStay) / kEggSink);
+        lift = -deep * x * x;
+    } else if (hopT >= 0 && hopT < kEggHop) {
+        const float x = (float)(hopT / kEggHop);
+        lift = 14 * x * (1 - x);
+    } else {              // 小碎步：蹲一下、挪一步，左右来回
+        static const signed char kSide[] = {0, 0, -1, -1, 0, 0, 1, 1};
+        const int beat = (int)(std::fmin(t - kEggJump, now - g_eggHop - kEggHop) / 0.22);
+        squash = beat % 2 == 0;
+        side = kSide[beat % 8];
+    }
+    const ImVec2 io(ground.x + side * m, ground.y - h - std::round(lift) * m);
+    // 贴图标的第 y0～y1 行，往下挪 down
+    auto Rows = [&](float y0, float y1, float down) {
+        const float ty = (icon.uv1.y - icon.uv0.y) / h;
+        dl->AddImage(ImGui::GetIO().Fonts->TexRef, ImVec2(io.x, io.y + y0 + down), ImVec2(io.x + w, io.y + y1 + down),
+                     ImVec2(icon.uv0.x, icon.uv0.y + y0 * ty), ImVec2(icon.uv1.x, icon.uv0.y + y1 * ty));
+    };
+    ImGui::PushClipRect(ImVec2(io.x, ground.y - h * 2), ImVec2(io.x + w, ground.y), true);   // 按钮上沿以下的看不见
+    float from = 0;
+    if (squash)                                                  // 蹲下：下半身分散着抽掉 m 行，上面的往下挪
+        for (int i = 0; i < (int)m; ++i) {
+            const float cut = std::floor(h * (0.45f + 0.45f * (i + 0.5f) / m));
+            Rows(from, cut, m - i);
+            from = cut + 1;
+        }
+    Rows(from, (float)h, 0);
+    ImGui::PopClipRect();
+
+    // 旁边像控制台一样打一行字：光标先闪一下，再把字一个个敲出来，图标收走前退格删掉
+    const float v = std::fmax(1.0f, u * 0.75f);                  // 字的一格比图标的小，笔画粗一点
+    const float thick = std::floor(v * 1.34f + 0.5f);
+    const ImVec2 size(std::ceil((tw + 6) * v) + 8 * u, 14 * u);
+    const ImVec2 bo(ground.x - 5 * u - size.x, std::floor(p.y - 2 * S) - size.y);
+    g_eggBox = ImRect(bo, bo + size);
+    if (t < kEggJump || t >= kEggStay) return;
+    const double typed = t < kEggStay - kEggErase ? std::floor((t - kEggTalk) / kEggChar) : std::ceil((kEggStay - t) / kEggErase * (double)text.size());
+    const int shown = 2 + (int)std::fmin((double)text.size() - 2, std::fmax(0.0, typed));   // 提示符一直在
+    int name0 = 0;                                               // 名字是金色的
+    for (std::size_t i = 0; i < say.find(who); ++i) name0 += (say[i] & 0xC0) != 0x80;
+    int x = 0;
+    for (int i = 0; i < shown; ++i) {
+        const ImU32 col = i == 0 ? kGoldDown : i >= name0 && i < name0 + (int)who.size() ? kGold : kTitle;
+        const float flat = (text[i]->ch[0] & 0x80) ? std::floor(v + 0.5f) : thick;   // 汉字横笔画密，横的不加粗
+        int cx = 0, cy = text[i]->top;
+        for (const char* c = text[i]->rows; *c; ++c) {
+            if (*c == '/') { cx = 0; ++cy; continue; }
+            int n = 0;
+            while (c[n] == '#') ++n;
+            if (n) {
+                const float px = bo.x + 4 * u, py = std::floor(bo.y + 3.5f * u + cy * v + 0.5f);
+                dl->AddRectFilled(ImVec2(px + std::floor((x + cx) * v + 0.5f), py), ImVec2(px + std::floor((x + cx + n - 1) * v + 0.5f) + thick, py + flat), col);
+                c += n - 1;
+                cx += n;
+            } else {
+                ++cx;
+            }
+        }
+        x += (int)std::strcspn(text[i]->rows, "/") + 1;
+    }
+    const double idle = t < kEggTalk ? t - kEggJump : t - kEggTalk - kEggChar * (double)text.size();   // 没在打字时光标才闪
+    if (idle < 0 || t > kEggStay - kEggErase || std::fmod(idle, 0.7) < 0.42)
+        dl->AddRectFilled(ImVec2(bo.x + 4 * u + std::floor((x + 1) * v + 0.5f), bo.y + std::floor(3.5f * u)),
+                          ImVec2(bo.x + 4 * u + std::floor((x + 5.5f) * v + 0.5f), bo.y + std::floor(3.5f * u + 9 * v + 0.5f)), kGold);
+
+    static const unsigned char heart[] = {0x36, 0x7F, 0x7F, 0x3E, 0x1C, 0x08};   // 7×6 的爱心，说完话冒两颗
+    for (int i = 0; i < 2; ++i) {
+        const double f = t - kEggTalk - kEggChar * (double)text.size() - 0.1 - i * 0.95;
+        if (f < 0 || f >= 0.9 || (f > 0.6 && (int)(f * 20) % 2)) continue;   // 消失前闪几下
+        const ImVec2 ho(ground.x + w - (i ? 9 : 5) * u, ground.y - h + (1 - (int)(f * 9)) * u);
+        for (int y = 0; y < 6; ++y)
+            for (int b = 0; b < 7; ++b)
+                if (heart[y] & (0x40 >> b)) Cell(ho, b, y, 1, 1, y == 1 && b == 1 ? IM_COL32(255, 214, 200, 255) : IM_COL32(226, 82, 74, 255));
+    }
+}
+
 void PageSettings(Model& m)
 {
     Config& c = *m.cfg;
@@ -1580,8 +1768,7 @@ void PageSettings(Model& m)
     else Text(fReg, szSmall, kWarn, g_capWhy.c_str(), true);
     ImGui::Dummy(ImVec2(0, 4 * S));
 
-    Text(fReg, szSmall, kFaint, ("Better-IN-Q " + m.version).c_str());
-    ImGui::Dummy(ImVec2(0, 4 * S));
+    VersionLine(m.version);
     {
         using updater::State;
         const updater::Status& u = m.update;
@@ -1737,6 +1924,7 @@ void Init(float scale)
     if (!fCn[1]) fCn[1] = fCn[0];
     io.FontDefault = fCn[0];
     fJp[0] = fJp[1] = nullptr;   // 图形设备重建时会再进来一次，旧字体已经没了
+    g_eggIcon = ImFontAtlasRectId_Invalid;
     UseLangFonts();
 
     ImGuiStyle& st = ImGui::GetStyle();
@@ -1828,6 +2016,18 @@ bool DebugRowCenter(int i, float& x, float& y)
     return true;
 }
 std::string DebugNameWarn() { return g_nameWarn; }
+bool DebugVersionCenter(float& x, float& y)
+{
+    x = (g_versionRect.Min.x + g_versionRect.Max.x) * 0.5f;
+    y = (g_versionRect.Min.y + g_versionRect.Max.y) * 0.5f;
+    return g_versionRect.GetWidth() > 0;
+}
+bool DebugEgg(float* left, float* above)
+{
+    if (left) *left = g_eggBox.Min.x - g_versionRect.Min.x;
+    if (above) *above = g_versionRect.Min.y - g_eggBox.Max.y;
+    return g_eggBox.GetWidth() > 0;
+}
 bool DebugClearCenter(float& x, float& y)
 {
     if (g_clearRect.GetWidth() <= 0) return false;
@@ -1842,6 +2042,7 @@ void OnOpen(Model& m)
     g_focus = 2;
     g_sideFocusedLast = false;   // 上次关面板时焦点在侧栏：不清的话第一帧会被当成「在侧栏里移动」，直接切到那一页
     g_search[0] = 0;
+    g_eggAt = g_eggHop = -1e9;
     g_animHc = 0;
     g_popupLastFrame = false;
     g_closePopups = true;   // 上次关面板时开着的弹窗（删除确认、下拉选项）：下一帧里关掉
@@ -1856,7 +2057,7 @@ void Draw(Model& m, float screenW, float screenH)
     UseLangFonts();
     g_ps = m.cfg->psPad;
     m.wantIme = false;   // 名字框这一帧在打字的话会再置上
-    g_clearRect = ImRect();
+    g_clearRect = g_versionRect = g_eggBox = ImRect();
     const float W = 560 * S;
     const float sideW = 86 * S;
     const float pad = 26 * S;

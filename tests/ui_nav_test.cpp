@@ -978,6 +978,62 @@ int main()
         m.reqUpdate = false;
     }
 
+    // 点版本号出来的小彩蛋：只画图，不碰别的
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        auto click = [&](float x, float y) {
+            io.AddMousePosEvent(x, y); Frame();
+            io.AddMouseButtonEvent(0, true); Frame();
+            io.AddMouseButtonEvent(0, false); Frame();
+        };
+        const Lang keep = CurLang();
+        for (Lang l : {Lang::En, Lang::Ja, Lang::Zh}) {
+            SetLang(l);
+            {
+                #include "../src/pixelfont.inc"
+                std::string miss;
+                for (const char* c = T(Str::EggFollow); *c;) {
+                    int n = 1;
+                    while ((c[n] & 0xC0) == 0x80) ++n;
+                    const std::string one(c, n);
+                    if (std::none_of(std::begin(kPixelFont), std::end(kPixelFont), [&](const PixelGlyph& g) { return one == g.ch; })) miss += one;
+                    c += n;
+                }
+                CHECK(miss.empty(), "%s：彩蛋那句话的字都画了%s", LangCode(l), miss.c_str());
+            }
+            ui::OnOpen(m);
+            ui::DebugGo(6, 0);
+            for (int i = 0; i < 4; ++i) Frame();
+            io.AddMousePosEvent(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+            for (int i = 0; i < 40; ++i) { io.AddMouseWheelEvent(0, -3); Frame(); }
+            float x = 0, y = 0, gl = 0, gr = 0;
+            const bool have = ui::DebugVersionCenter(x, y);
+            m.reqSave = m.reqUpdate = m.reqClose = m.reqRestart = false;
+            CHECK(have && !ui::DebugEgg(), "%s：没点版本号时什么都没有", LangCode(l));
+            click(x + 260, y);
+            CHECK(!ui::DebugEgg(), "点版本号旁边的空白：没反应");
+            const float h = PanelH();
+            click(x, y);
+            CHECK(ui::DebugEgg(), "点版本号：彩蛋出来");
+            for (int i = 0; i < 90; ++i) Frame();
+            const bool on = ui::DebugEgg(&gl, &gr);
+            CHECK(on && gl >= 0 && gr >= 0, "那行字不超出左边、不压住版本号（余 %.0f、%.0f 像素）", gl, gr);
+            click(x, y);
+            for (int i = 0; i < 180; ++i) Frame();
+            CHECK(ui::DebugEgg() && PanelH() == h, "再点一下：多待一会儿，面板高度不变");
+            for (int i = 0; i < 200; ++i) Frame();
+            CHECK(!ui::DebugEgg(), "过几秒自己收走");
+            CHECK(ui::DebugPage() == 6 && !m.reqSave && !m.reqUpdate && !m.reqClose && !m.reqRestart, "没有存盘、更新、关面板、重开这些请求");
+            click(x, y);
+            ui::OnOpen(m);
+            Frame();
+            CHECK(!ui::DebugEgg(), "关掉面板再打开：不会接着放");
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            Frame();
+        }
+        SetLang(keep);
+    }
+
     // 主页的「重开」按 A
     ui::OnOpen(m);
     for (int i = 0; i < 4; ++i) Frame();

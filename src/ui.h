@@ -77,5 +77,9 @@ bool DebugRowCenter(int i, float& x, float& y);
 std::string DebugNameWarn();
 // 测试用：这一帧快捷键格子上的清除按钮在哪（没显示返回 false）
 bool DebugClearCenter(float& x, float& y);
+// 测试用：设置页版本号那行在哪（没显示返回 false）；点它出来的彩蛋还在不在，
+// 那行字左边比版本号靠右多少、下沿离版本号多远
+bool DebugVersionCenter(float& x, float& y);
+bool DebugEgg(float* left = nullptr, float* above = nullptr);
 
 } // namespace ui
