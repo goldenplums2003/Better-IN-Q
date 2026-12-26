@@ -1034,20 +1034,9 @@ extern std::atomic<bool> g_cleaned;
 thread_local int t_presentDepth = 0;
 std::atomic<bool> g_loopLogged{false};
 
-HRESULT WINAPI HkPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
+// 游戏每帧 Present 之前：初始化、画面板；面板关了就收拾。挂在游戏调用处和挂虚表两种办法共用
+void BeforePresent(IDXGISwapChain* sc, UINT flags)
 {
-    const PresentFn orig = g_present;
-    // 同一个线程还没出去又进来了：Present 的钩子链绕成了圈，马上就会栈溢出。记一笔好查是谁（见 GetSwapChainVtable 上面的说明）
-    struct Depth {
-        Depth() { ++t_presentDepth; }
-        ~Depth() { --t_presentDepth; }
-    } depth;
-    if (t_presentDepth > 1) {
-        if (!g_loopLogged.exchange(true))
-            Log("面板：Present 重入（原函数 %p），钩子已被 Steam 覆盖层重复挂钩，即将栈溢出",
-                reinterpret_cast<void*>(orig));
-        return orig(sc, sync, flags);
-    }
     if (!g_failed.load() && !(flags & DXGI_PRESENT_TEST)) {
         // 第一次打开面板才初始化（要读字体文件），从没打开过就完全不碰游戏的渲染
         if (g_open.load()) ++g_dPresent;
@@ -1074,6 +1063,24 @@ HRESULT WINAPI HkPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
         ReleaseForClose();
         UnhookSwapChain();
     }
+}
+
+// 挂虚表时的 Present（游戏调用处的字节对不上时才用）
+HRESULT WINAPI HkPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
+{
+    const PresentFn orig = g_present;
+    // 同一个线程还没出去又进来了：Present 的钩子链绕成了圈，马上就会栈溢出。记一笔好查是谁（见 GetSwapChainVtable 上面的说明）
+    struct Depth {
+        Depth() { ++t_presentDepth; }
+        ~Depth() { --t_presentDepth; }
+    } depth;
+    if (t_presentDepth > 1) {
+        if (!g_loopLogged.exchange(true))
+            Log("面板：Present 重入（原函数 %p），钩子已被 Steam 覆盖层重复挂钩，即将栈溢出",
+                reinterpret_cast<void*>(orig));
+        return orig(sc, sync, flags);
+    }
+    BeforePresent(sc, flags);
     return orig(sc, sync, flags);
 }
 
@@ -1107,7 +1114,7 @@ HRESULT WINAPI HkResize1(IDXGISwapChain3* sc, UINT n, UINT w, UINT h, DXGI_FORMA
     return g_resize1(sc, n, w, h, f, flags, mask, queues);
 }
 
-// ---- 交换链的钩子：第一次打开面板时才挂，关面板后还回去 ----
+// ---- 交换链的钩子（挂不到游戏调用处时的退路）：第一次打开面板时才挂，关面板后还回去 ----
 // 不开面板就完全不碰游戏的 Present。别的模组（比如 DLSS4 的 NVIDIA Reflex）启动时检查、挂钩
 // 看到的都是原样的交换链；我们开面板时接在它们后面，关面板再还回去。
 Slot g_slotPresent, g_slotResize, g_slotResize1;
@@ -1132,6 +1139,55 @@ void UnhookSwapChain()
     const bool a = Unhook(g_slotPresent), b = Unhook(g_slotResize), c = Unhook(g_slotResize1);
     Log(a && b && c ? Tr("面板：已关闭，Present 已还原")
                     : Tr("面板：已关闭，Present 已被其他模组接管，保留在调用链中"));
+}
+
+// ---- Present 挂在游戏自己的调用处 ----
+// 开着 Steam 覆盖层时，进程里每新建一个交换链，Steam 都会把虚表 Present 格子里当前的函数在开头再挂一遍，而它的
+// 「原函数」只存一份。DLSS4 模组开 Reflex 时把那一格换成了自己的函数、一直不还；我们第一次开面板要建临时交换链取虚表，
+// Steam 就挂到了 DLSS4 的函数上，两边互相调用，栈溢出闪退（2026-12-26 在真游戏里确认）。
+// 所以不建交换链、不改虚表，在游戏调 Present 的两处之前插钩子（15.23）：
+//   D3D11（函数 1423AA290）：lea rax,[rax+rax*8] ; mov rcx,[rdi+rax*8] 这 8 字节，交换链 = [rdi+rax*72]，flags 固定是 0
+//   D3D12（函数 1423A9CE0）：mov edx,r13d ; movzx r8d,r15b 这 7 字节，rcx 已经是交换链，flags 只会是 0 或 ALLOW_TEARING
+// 每帧只走其中一处。紧跟在后面的 mov rax,[rcx] ; call [rax+40] 咒灵操术挂了，特意错开，两个插件谁先装都行。
+// 不挂 ResizeBuffers：D3D11 的渲染目标视图、D3D12 的后台缓冲都是每帧现拿现放，D3D12 每帧还会核对缓冲格式。
+struct PresentSite {
+    std::uintptr_t at;
+    std::size_t len;
+    std::uint8_t bytes[8];
+    hook::Handler handler;
+};
+std::atomic<bool> g_siteMode{false};   // 两处都挂上了才算；没都挂上就退回挂虚表，已经挂上的那处什么都不做
+
+void OnGamePresent(IDXGISwapChain* sc)
+{
+    if (!sc || (!g_open.load() && g_cleaned.load())) return;   // 面板关着
+    BeforePresent(sc, 0);
+}
+void OnPresent11(hook::Ctx* c)
+{
+    if (g_siteMode.load()) OnGamePresent(*reinterpret_cast<IDXGISwapChain**>(c->rdi + c->rax * 72));
+}
+void OnPresent12(hook::Ctx* c)
+{
+    if (g_siteMode.load()) OnGamePresent(reinterpret_cast<IDXGISwapChain*>(c->rcx));
+}
+const PresentSite kPresentSites[] = {
+    {0x1423AA32C, 8, {0x48, 0x8D, 0x04, 0xC0, 0x48, 0x8B, 0x0C, 0xC7}, OnPresent11},
+    {0x1423AA1DC, 7, {0x41, 0x8B, 0xD5, 0x45, 0x0F, 0xB6, 0xC7}, OnPresent12},
+};
+
+bool HookPresentSites()
+{
+    for (const PresentSite& s : kPresentSites) {
+        std::string why;
+        const int r = hook::InstallCtxHookChain(s.at, s.len, s.handler, s.bytes, s.len, why);
+        if (!r) {
+            Log("面板：Present 调用处 %llx 挂钩失败：%s", (unsigned long long)s.at, why.c_str());
+            return false;
+        }
+        if (r == 2) Log("面板：Present 调用处 %llx %s", (unsigned long long)s.at, why.c_str());
+    }
+    return true;
 }
 
 // ---- 诊断：窗口管理器对象 ----
@@ -1403,7 +1459,9 @@ void** GetSwapChainVtable(std::string& err, void*** vt3)
 bool Install(const Callbacks& cb, std::string&)
 {
     g_cb = cb;
-    Log("面板：Present 将在首次打开时挂钩");
+    const bool site = HookPresentSites();
+    g_siteMode = site;
+    Log(site ? Tr("面板：Present 已挂钩（游戏调用处）") : Tr("面板：Present 将在首次打开时挂钩"));
     return true;
 }
 
@@ -1462,6 +1520,7 @@ void StartVtableFetch()
 // 拿不到不算整局失败：这一次打不开，下次再开时重试；连着 5 次都不行才放弃
 bool HookSwapChain()
 {
+    if (g_siteMode.load()) return true;   // 已经挂在游戏调用处：不碰虚表、不建临时交换链
     if (!g_slotPresent.at && g_vtState.load() != kVtOk) {
         StartVtableFetch();
         const unsigned long long until = ::GetTickCount64() + 1500;
@@ -1587,7 +1646,7 @@ void SetDebugVtableFail(int mask)
     g_debugVtFail = mask;
     g_vtRetryAt = 0;   // 测试里不等那 2 秒
 }
-void Prefetch() { if (!g_slotPresent.at) StartVtableFetch(); }
+void Prefetch() { if (!g_siteMode.load() && !g_slotPresent.at) StartVtableFetch(); }
 bool Preparing() { return g_vtState.load() == kVtRunning; }
 void SetDebugAfterDraw12(void (*fn)(void*, void*)) { g_debugAfterDraw12 = fn; }
 

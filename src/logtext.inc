@@ -754,6 +754,15 @@ X("，无窗口方式 ",
 X("面板：%s，改用临时窗口",
   "Panel: %s, using a temporary window instead",
   "パネル：%s、一時ウィンドウに切替")
+X("面板：Present 已挂钩（游戏调用处）",
+  "Panel: Present hooked (at the game's call sites)",
+  "パネル：Present をフック（ゲームの呼び出し箇所）")
+X("面板：Present 调用处 %llx 挂钩失败：%s",
+  "Panel: failed to hook the Present call site %llx: %s",
+  "パネル：Present の呼び出し箇所 %llx のフックに失敗：%s")
+X("面板：Present 调用处 %llx %s",
+  "Panel: Present call site %llx %s",
+  "パネル：Present の呼び出し箇所 %llx %s")
 X("面板：Present 将在首次打开时挂钩",
   "Panel: Present will be hooked when the panel is first opened",
   "パネル：Present は初回表示時にフック")
